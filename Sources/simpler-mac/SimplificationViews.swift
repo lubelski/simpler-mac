@@ -2,40 +2,6 @@ import AppKit
 import SimplerMacCore
 import SwiftUI
 
-/// One simplification: its name, its sentence, its switch, and a word when it waits for
-/// system access, as the menu panel lists it. Settings gives each simplification a page of its
-/// own (`SimplificationPageView`).
-struct SimplificationRow: View {
-    let info: SimplificationInfo
-    let controller: SimplificationController
-
-    var body: some View {
-        let status = controller.status(of: info.id)
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(info.name)
-                    .font(.body.weight(.semibold))
-                Text(info.summary)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if status == .waitingForPermission {
-                    Label("Waiting for permission", systemImage: "hourglass")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 2)
-                }
-            }
-            Spacer(minLength: 8)
-            Toggle(info.name, isOn: Binding(
-                get: { controller.isEnabled(info.id) },
-                set: { controller.setEnabled(info.id, $0) }))
-                .toggleStyle(.switch)
-                .labelsHidden()
-        }
-    }
-}
-
 /// Says plainly in the menu panel that Simpler Mac needs the person's permission, and sends
 /// them to Settings, System Access, which explains it and has the button that asks. Shown
 /// only while a simplification waits for it.

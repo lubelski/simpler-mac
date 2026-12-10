@@ -2,9 +2,10 @@ import AppKit
 import SimplerMacCore
 import SwiftUI
 
-/// The panel that opens from the menu bar item: the simplifications, each with its switch, and
-/// the way to Settings and updates. While system access is missing, it says so first and
-/// sends the person to Settings, System Access.
+/// The panel that opens from the menu bar item: one line that says how many simplifications
+/// are on, and the way to Settings and updates. The switches are in Settings, since a
+/// simplification is set once and left alone. While system access is missing, the panel says
+/// so first and sends the person to Settings, System Access.
 struct MenuPanel: View {
     let model: AppModel
     @Environment(\.openSettings) private var openSettings
@@ -21,9 +22,9 @@ struct MenuPanel: View {
                     model.accessHelper.start(showSettings: { openSettings() })
                 }
             }
-            ForEach(model.simplifications.infos) { info in
-                SimplificationRow(info: info, controller: model.simplifications)
-            }
+            Text(model.simplifications.panelStatusLine)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Divider()
             VStack(spacing: 0) {
                 PanelButton(title: "Settings…") {

@@ -193,12 +193,39 @@ private final class FakePreferenceStore: PreferenceStore {
     }
 
     /// Each simplification has a short name of its own for the Settings sidebar, short enough
-    /// to fit beside its icon and its on or off word.
+    /// to fit beside its icon.
     @Test func everySimplificationHasAShortSidebarName() {
         let infos = [SimplificationInfo.blockFullscreen] + PreferenceChangeSpec.all.map(\.info)
         #expect(infos.allSatisfy { $0.shortName.count <= 16 && !$0.shortName.isEmpty })
         #expect(Set(infos.map(\.shortName)).count == infos.count)
         #expect(infos.allSatisfy { $0.symbolName != "switch.2" })
+    }
+
+    /// Under its short name, the sidebar says where each simplification stands in its own
+    /// words, never a bare "On" or "Off", and short enough to fit the sidebar's width.
+    @Test func everySimplificationSaysItsStateInItsOwnWords() {
+        let infos = [SimplificationInfo.blockFullscreen] + PreferenceChangeSpec.all.map(\.info)
+        let longest = SimplificationInfo.waitingForPermissionState.count
+        for info in infos {
+            for state in [info.stateWhileOn, info.stateWhileOff] {
+                #expect(!state.isEmpty && state.count <= longest)
+                #expect(!["on", "off"].contains(state.lowercased()))
+            }
+            #expect(info.stateWhileOn != info.stateWhileOff)
+        }
+        #expect(SimplificationInfo.blockFullscreen.stateWhileOn == "Blocked")
+        #expect(SimplificationInfo.blockFullscreen.stateWhileOff == "Allowed")
+        #expect(PreferenceChangeSpec.keepDockAsItIs.info.stateWhileOn == "Locked")
+        #expect(PreferenceChangeSpec.all.allSatisfy { $0.info.stateWhileOff == "Not changed" })
+    }
+
+    /// The state text follows the status, and waiting reads the same for every simplification.
+    @Test func theStateTextFollowsTheStatus() {
+        let info = PreferenceChangeSpec.turnOffScreenCorners.info
+        #expect(info.stateText(for: .on) == "Turned off")
+        #expect(info.stateText(for: .off) == "Not changed")
+        #expect(info.stateText(for: .waitingForPermission) == "Waiting for permission")
+        #expect(SimplificationInfo.blockFullscreen.stateText(for: .waitingForPermission) == "Waiting for permission")
     }
 
     // MARK: Hide Ask Siri
@@ -298,7 +325,7 @@ private final class FakePreferenceStore: PreferenceStore {
 private final class SwitchedOffRecorder: Simplification {
     static let info = SimplificationInfo(
         id: "setting", name: "Setting", summary: "Changes a setting.", explanation: "It changes a setting.",
-        needsAccessibility: false, isOnByDefault: false)
+        stateWhileOn: "Changed", stateWhileOff: "Not changed", needsAccessibility: false, isOnByDefault: false)
     var calls: [String] = []
     init(context: SimplificationContext) {}
     func start() { calls.append("start") }

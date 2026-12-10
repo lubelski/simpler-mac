@@ -87,13 +87,16 @@ enum PreviewRenderer {
             DesktopClickKeepsWindowsSimplification.info.id, TurnOffScreenCornersSimplification.info.id,
         ]
 
-        // The menu panel: before access is allowed, working, with the switch off, and with a
-        // mix of switches on and off before access is allowed, where the settings work
-        // without it.
+        // The menu panel's one line in each of its forms: before access is allowed (one
+        // waiting), working (one on), nothing on, several on, all on, and a mix of some on and
+        // one waiting before access is allowed, where the settings work without it.
+        let all = Set(SimplificationRegistry.all.map { $0.info.id })
         let panels: [(String, AppModel)] = [
             ("panel-needs-permission", model(trusted: false)),
             ("panel-working", model(trusted: true)),
-            ("panel-switch-off", model(trusted: true, off: [fullscreen])),
+            ("panel-none-on", model(trusted: true, off: [fullscreen])),
+            ("panel-several-on", model(trusted: true, on: mixed)),
+            ("panel-all-on", model(trusted: true, on: all)),
             ("panel-mixed-needs-permission", model(trusted: false, on: mixed)),
         ]
         for (name, panelModel) in panels {
@@ -107,7 +110,7 @@ enum PreviewRenderer {
 
         // Settings, each page, at the size the window opens at. System Access before and
         // after access is allowed, light and dark. Each simplification's page in both looks,
-        // with a mix of switches so the sidebar shows some on and some off.
+        // with a mix of switches so the sidebar's second lines show some on and some off.
         let sample = [
             "Zoomed a window in Safari in place of full screen.",
             "Blocked the full screen shortcut in Notes.",
