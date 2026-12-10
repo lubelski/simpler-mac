@@ -431,7 +431,8 @@ private final class FakeDockAppsStore: DockAppsStore {
         #expect(AppsMenuDockClick.action(isOpen: true, closedForClickOutsideAt: nil, now: now) == .close)
         #expect(AppsMenuDockClick.action(isOpen: false, closedForClickOutsideAt: nil, now: now) == .open)
         // The same click closed it a moment ago as a click outside: it stays closed.
-        #expect(AppsMenuDockClick.action(isOpen: false, closedForClickOutsideAt: now.addingTimeInterval(-0.1), now: now) == .nothing)
+        #expect(AppsMenuDockClick.action(isOpen: false, closedForClickOutsideAt: now.addingTimeInterval(-0.1), now: now)
+            == .closedByThisClick)
         // A later click opens it again.
         #expect(AppsMenuDockClick.action(isOpen: false, closedForClickOutsideAt: now.addingTimeInterval(-2), now: now) == .open)
     }
@@ -487,5 +488,38 @@ private final class FakeDockAppsStore: DockAppsStore {
     @Test func entitiesInAnAddressAreDecoded() {
         let html = #"<link rel="icon" href="/icon.png?a=1&amp;b=2">"#
         #expect(SiteIconLinks.candidates(html: html, pageURL: page).first?.absoluteString == "https://example.com/icon.png?a=1&b=2")
+    }
+}
+
+@Suite struct AppsMenuPanelFocusTests {
+    /// The second click on the Dock icon closes the panel as a click outside, then the Dock
+    /// makes the Apps Menu active. The focus goes back to the app that was in front.
+    @Test func closingWithoutOpeningGivesTheFocusBackWhileTheAppsMenuIsActive() {
+        #expect(AppsMenuPanelClose.dismissed.givesFocusBack(isActive: true, isPanelOpen: false))
+        #expect(AppsMenuPanelClose.clickOutside.givesFocusBack(isActive: true, isPanelOpen: false))
+    }
+
+    @Test func openingAThingLeavesTheFocusToIt() {
+        #expect(!AppsMenuPanelClose.opened.givesFocusBack(isActive: true, isPanelOpen: false))
+    }
+
+    /// A click on another app gave that app the focus already, and a panel open again since
+    /// keeps it.
+    @Test func nothingToGiveBackWhenAnotherAppIsActiveOrThePanelIsOpenAgain() {
+        #expect(!AppsMenuPanelClose.clickOutside.givesFocusBack(isActive: false, isPanelOpen: false))
+        #expect(!AppsMenuPanelClose.dismissed.givesFocusBack(isActive: false, isPanelOpen: false))
+        #expect(!AppsMenuPanelClose.clickOutside.givesFocusBack(isActive: true, isPanelOpen: true))
+    }
+
+    @Test func escapeClosesThePanel() {
+        #expect(AppsMenuPanelKey.closesPanel(keyCode: 53, hasCommandOptionOrControl: false, isComposing: false))
+    }
+
+    @Test func otherKeysAndEscapeWithModifiersOrWhileComposingAreLeftAlone() {
+        // Return (36) and the letter A (0).
+        #expect(!AppsMenuPanelKey.closesPanel(keyCode: 36, hasCommandOptionOrControl: false, isComposing: false))
+        #expect(!AppsMenuPanelKey.closesPanel(keyCode: 0, hasCommandOptionOrControl: false, isComposing: false))
+        #expect(!AppsMenuPanelKey.closesPanel(keyCode: 53, hasCommandOptionOrControl: true, isComposing: false))
+        #expect(!AppsMenuPanelKey.closesPanel(keyCode: 53, hasCommandOptionOrControl: false, isComposing: true))
     }
 }

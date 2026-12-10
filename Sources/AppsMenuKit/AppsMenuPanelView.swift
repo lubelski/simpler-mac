@@ -214,6 +214,14 @@ struct AppsMenuSearchField: NSViewRepresentable {
     final class FocusingSearchField: NSSearchField {
         var takesFocus = true
 
+        override func becomeFirstResponder() -> Bool {
+            let became = super.becomeFirstResponder()
+            // No inline predictions: they suggest words from outside the menu, and the text
+            // input system keeps an Escape to dismiss one, which left the panel open.
+            (currentEditor() as? NSTextView)?.inlinePredictionType = .no
+            return became
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard takesFocus, let window else { return }

@@ -139,8 +139,9 @@ public enum AppsMenuDockClick {
     public enum Action: Equatable, Sendable {
         case open
         case close
-        /// The panel just closed for this same click. Leave it closed.
-        case nothing
+        /// The panel just closed for this same click, as a click outside. Leave it closed, and
+        /// give the focus back, since the Dock made the Apps Menu the active app for the click.
+        case closedByThisClick
     }
 
     /// How soon after a close for a click outside a reopen counts as the same click.
@@ -150,8 +151,46 @@ public enum AppsMenuDockClick {
         if isOpen { return .close }
         if let closed = closedForClickOutsideAt, now.timeIntervalSince(closed) >= 0,
            now.timeIntervalSince(closed) < sameClickWindow {
-            return .nothing
+            return .closedByThisClick
         }
         return .open
+    }
+}
+
+/// Why the panel closed, and what that means for the keyboard focus.
+///
+/// A click on the Dock icon makes the Apps Menu the active app, though it has no window but
+/// the panel. When the panel closes without opening anything, the Apps Menu must hand the focus
+/// back to the app that was in front, or the keyboard goes nowhere. When a thing was opened,
+/// that thing takes the focus itself. When another app was clicked, that app has it already.
+public enum AppsMenuPanelClose: Equatable, Sendable {
+    /// A thing was opened.
+    case opened
+    /// Escape, or a second click on the Dock icon.
+    case dismissed
+    /// A click elsewhere, or another window took the focus. When the click was on the Apps
+    /// Menu's own Dock icon, the Dock makes the Apps Menu active a moment later.
+    case clickOutside
+
+    /// Whether the Apps Menu should give the focus back now: only while it is the active app
+    /// with no panel open, and not after opening a thing.
+    public func givesFocusBack(isActive: Bool, isPanelOpen: Bool) -> Bool {
+        self != .opened && isActive && !isPanelOpen
+    }
+}
+
+/// The keys the panel handles before the search field sees them.
+///
+/// Escape closes the panel. It is caught as the key arrives, before the search field and the
+/// system's text input handle it, since those can take an Escape for themselves, such as to
+/// dismiss a suggestion, and the panel then stayed open. An Escape with Command, Option or
+/// Control held is left alone, and so is one typed while an input method is composing text,
+/// where Escape cancels the composition.
+public enum AppsMenuPanelKey {
+    /// The Escape key's virtual key code (`kVK_Escape`).
+    public static let escape: UInt16 = 53
+
+    public static func closesPanel(keyCode: UInt16, hasCommandOptionOrControl: Bool, isComposing: Bool) -> Bool {
+        keyCode == escape && !hasCommandOptionOrControl && !isComposing
     }
 }

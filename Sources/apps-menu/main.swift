@@ -26,26 +26,36 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
     private let storage = AppsMenuStorage.standard
     private var panel: AppsMenuWindow?
     private var clickMonitor: Any?
+    private var keyMonitor: Any?
     /// When the panel last closed because of a click or a focus change elsewhere. A Dock click
     /// on the icon closes it that way just before its reopen event arrives.
     private var closedForClickOutsideAt: Date?
     private var isClosing = false
-
-    private enum CloseReason {
-        /// A thing was opened. It takes the focus itself.
-        case opened
-        /// Escape, or a second click on the Dock icon: give the focus back.
-        case dismissed
-        /// A click elsewhere, or another window took the focus.
-        case clickOutside
-    }
+    /// The app that was last in front other than this one, to hand the focus back to.
+    private var previousApp: NSRunningApplication?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(quitRequested(_:)),
             name: Notification.Name(AppsMenuHelperBuild.quitNotification), object: nil,
             suspensionBehavior: .deliverImmediately)
+        // The launching click does not make this app active, so the app in front now is the
+        // one the person was in. After that, each Dock click makes this app active, and the
+        // notification says which app was in front just before.
+        if let front = NSWorkspace.shared.frontmostApplication, front != NSRunningApplication.current {
+            previousApp = front
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(appActivated(_:)), name: NSWorkspace.didActivateApplicationNotification,
+            object: nil)
         showPanel()
+    }
+
+    @objc private func appActivated(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app != NSRunningApplication.current
+        else { return }
+        previousApp = app
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -53,7 +63,10 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
             isOpen: panel?.isVisible ?? false, closedForClickOutsideAt: closedForClickOutsideAt, now: Date()) {
         case .open: showPanel()
         case .close: closePanel(.dismissed)
-        case .nothing: break
+        // The mouse-down on the Dock icon already closed the panel as a click outside, before
+        // the Dock made this app active and sent this reopen. It is the second click, so the
+        // focus goes back as for any dismissal.
+        case .closedByThisClick: giveFocusBackIfNeeded(after: .dismissed)
         }
         return false
     }
@@ -99,6 +112,7 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
         self.panel = panel
         closedForClickOutsideAt = nil
         watchClicksOutside()
+        watchEscape()
     }
 
     private func makePanel() -> AppsMenuWindow {
@@ -118,24 +132,77 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
         return panel
     }
 
-    private func closePanel(_ reason: CloseReason) {
+    private func closePanel(_ reason: AppsMenuPanelClose) {
         // Ordering the panel out makes it resign key, which calls back in here.
         guard let panel, panel.isVisible, !isClosing else { return }
         isClosing = true
         defer { isClosing = false }
         stopWatchingClicks()
+        stopWatchingEscape()
         panel.orderOut(nil)
         panel.contentView = nil
         switch reason {
         case .opened:
             break
         case .dismissed:
-            // A Dock click made this app the active one. Hand the focus back to the app the
-            // person was in.
-            if NSApp.isActive { NSApp.hide(nil) }
+            giveFocusBackIfNeeded(after: .dismissed)
         case .clickOutside:
             closedForClickOutsideAt = Date()
+            // A click on this app's own Dock icon lands here first, and the Dock makes this app
+            // active after it. Look again once the Dock has had time to, in case its reopen
+            // event does not come.
+            DispatchQueue.main.asyncAfter(deadline: .now() + AppsMenuDockClick.sameClickWindow) { [weak self] in
+                MainActor.assumeIsolated { self?.giveFocusBackIfNeeded(after: .clickOutside) }
+            }
         }
+    }
+
+    /// Hands the focus back to the app that was in front, if this app is active with no panel
+    /// open, as after a second click on the Dock icon or Escape. See `AppsMenuPanelClose`.
+    private func giveFocusBackIfNeeded(after reason: AppsMenuPanelClose) {
+        guard reason.givesFocusBack(isActive: NSApp.isActive, isPanelOpen: panel?.isVisible ?? false) else { return }
+        if let previousApp, !previousApp.isTerminated {
+            // Since macOS 14 an app is activated only when the active app lets it. This one is
+            // active, so it yields first.
+            NSApp.yieldActivation(to: previousApp)
+            previousApp.activate()
+        }
+        // If that did not take, hiding this app hands the focus to the next app in line.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard NSApp.isActive, !(self?.panel?.isVisible ?? false) else { return }
+                NSApp.hide(nil)
+            }
+        }
+    }
+
+    /// Escape closes the panel. It is caught as it arrives in this app, before the search field
+    /// and the system's text input see it, since they can keep an Escape for themselves and
+    /// leave the panel open. See `AppsMenuPanelKey`.
+    private func watchEscape() {
+        stopWatchingEscape()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let keyCode = event.keyCode
+            let hasModifiers = !event.modifierFlags.intersection([.command, .option, .control]).isEmpty
+            let windowNumber = event.windowNumber
+            let closed = MainActor.assumeIsolated { () -> Bool in
+                guard let self, let panel = self.panel, panel.isVisible,
+                      windowNumber <= 0 || windowNumber == panel.windowNumber
+                else { return false }
+                let composing = (panel.firstResponder as? NSTextView)?.hasMarkedText() ?? false
+                guard AppsMenuPanelKey.closesPanel(
+                    keyCode: keyCode, hasCommandOptionOrControl: hasModifiers, isComposing: composing)
+                else { return false }
+                self.closePanel(.dismissed)
+                return true
+            }
+            return closed ? nil : event
+        }
+    }
+
+    private func stopWatchingEscape() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
     }
 
     /// A click anywhere else closes the panel. Watching mouse clicks in other apps needs no
