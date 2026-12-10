@@ -12,8 +12,11 @@ Settings. They are meant to be set once and left alone, so the menu bar panel ha
 it says in one line how many are on, such as "4 simplifications are on.", and how many more
 wait for permission, and has Settings…, Check for Updates… and Quit.
 
-The first simplification is **Block full screen**: it stops windows from filling the whole
-screen by accident. macOS has no setting for that, so it works in three layers:
+The first simplification, **Put an Apps Menu in the Dock**, adds rather than turns off: see
+[The Apps Menu](#the-apps-menu) below. It simplifies opening the things a person uses, now that
+Launchpad is gone and the Applications folder shows every app there is.
+
+**Block full screen** stops windows from filling the whole screen by accident. macOS has no setting for that, so it works in three layers:
 
 1. A click on a window's green button zooms the window instead of taking it into full screen,
    as Option-clicking it does. In most apps that fills the screen's free area. A second click
@@ -50,6 +53,53 @@ these settings yourself while its switch is on, your change wins: the switch tur
 and puts back the other settings it changed. Stage Manager is the exception, since keeping it
 off is the point of that switch. None of the five needs Accessibility access.
 
+## The Apps Menu
+
+<p><img src="docs/apps-menu-icon.png" width="64" alt="The Apps Menu's icon: a grid of four squares"></p>
+
+One icon in the Dock, beside the Finder, that opens a small panel holding a fixed set of things
+to open: apps, web pages, and pages of System Settings. It is like Launchpad without the full
+screen and without every app. The panel has a small search field at the top, which has the
+keyboard focus when the panel opens and filters only what is in the menu; Return opens the
+first match. A click on a thing opens it and closes the panel, and Escape, a click elsewhere or
+a second click on the Dock icon close it. Nothing in the panel can be dragged, removed, renamed
+or reordered, and it has no right-click menu. Whoever sets up the Mac chooses the things in
+Settings.
+
+- **The switch is the whole setup.** Turning it on puts the icon first among the Dock's kept
+  apps (`com.apple.dock` `persistent-apps`) and restarts the Dock once. Turning it off takes the
+  icon out, restarts the Dock once, and quits the Apps Menu. Simpler Mac writes the Dock and
+  restarts it only when the switch is flipped, never at launch or on a timer. It works with the
+  Dock locked by "Keep the Dock as it is", whose lock keys it never touches, and the lock then
+  keeps the icon from being dragged out.
+- **If the icon leaves the Dock** while the switch is on, such as when it is dragged out of an
+  unlocked Dock, the person's change wins, as with the settings above: within about ten seconds
+  the switch turns itself off, without restarting the Dock. A launch with the switch on and the
+  icon gone does the same.
+- **The panel is a second app,** `Simpler Mac.app/Contents/Helpers/Apps Menu.app`, bundle ID
+  `dev.lubelski.simpler-mac.apps-menu`, with no menu bar or window of its own (`LSUIElement`).
+  The Dock starts it on the first click, and it shows its panel then and on every later click.
+  It keeps running between clicks, and works whether or not Simpler Mac is running. When
+  Simpler Mac starts, it asks an Apps Menu of another build to quit, so after an update the next
+  click starts the new one.
+- **Where the list lives:** one file, `~/Library/Application Support/dev.lubelski.simpler-mac/Apps Menu/apps-menu.json`,
+  with the pictures fetched for web pages beside it in `Site Pictures/`. The two apps have
+  different bundle IDs, so their preferences are in two places; neither is sandboxed, so both
+  reach this folder. Settings saves the whole file on each change, and the panel reads it each
+  time it opens, so a change shows on the next click.
+- **The three kinds of thing.** An app shows its own icon. A web page has a name, an address,
+  and the browser it opens in, which may differ from the default browser. Its icon is the
+  site's picture on a white tile, with a small badge of the browser at the lower right, or the
+  name's first letter on a plain tile when the site has no usable picture. A page of System
+  Settings comes from a short fixed list (Wi-Fi, Bluetooth, Network, Sound, Displays,
+  Wallpaper, Appearance, Notifications, Printers & Scanners, Keyboard, Mouse, Trackpad,
+  Battery, Date & Time, Software Update), with the System Settings icon and a small badge.
+- **The network.** When a web page is added, or its address changes, Simpler Mac fetches the
+  site's picture once: the page's own `apple-touch-icon` or `icon` link, else
+  `/apple-touch-icon.png` or `/favicon.ico` on the site. It keeps it on disk and never fetches
+  it again for that page. This is the only time Simpler Mac goes to a web site. The panel never
+  fetches anything.
+
 ## What it needs
 
 - macOS 27.
@@ -64,7 +114,7 @@ off is the point of that switch. None of the five needs Accessibility access.
   back showing the green status. The app asks only from that button, never at launch. Until
   then each simplification that needs it, which today is Block full screen, shows as waiting,
   and **Show Me How…**, in the menu bar panel's permission callout and on that simplification's page in Settings,
-  opens System Access and starts the helper. The other five need no access.
+  opens System Access and starts the helper. The other six need no access.
 
 The menu bar item is the app icon's switch. It shows on (knob at the right, like the icon)
 while at least one simplification is working, and off (a hollow knob at the left) while
@@ -95,14 +145,35 @@ none is, such as while the app waits for access.
   sidebar row's second line.
 - The setting simplifications' tests are all in `Tests/SimplerMacCoreTests/PreferenceChangerTests.swift`,
   with an in-memory `FakePreferenceStore`.
+- The Apps Menu has three parts. Its rules are in `SimplerMacCore` (`AppsMenu.swift`,
+  `AppsMenuDock.swift`, `AppsMenuPanelGeometry.swift`, `SiteIconLinks.swift`), tested in
+  `Tests/SimplerMacCoreTests/AppsMenuTests.swift` with an in-memory `DockAppsStore`, never the
+  real Dock. What both apps draw is in `Sources/AppsMenuKit`. The panel app is
+  `Sources/apps-menu/main.swift`; the switch's system side and the Settings page are in
+  `Sources/simpler-mac/AppsMenu*.swift`.
+- The Apps Menu renders to `build/renders/settings-simplification-apps-menu-*.png` (grid light
+  and dark, `-list`, `-empty`, and `settings-window-minimum-apps-menu-*`) and
+  `build/renders/apps-menu-panel-*.png` (grid, list, filtered, nothing matches, empty). The
+  renders use apps that come with macOS and web pages at `example.com`, which have no picture.
+- To see the bundle's layout without running it: `ls -R "build/Simpler Mac.app/Contents/Helpers"`
+  and `codesign -dv "build/Simpler Mac.app/Contents/Helpers/Apps Menu.app"` after
+  `scripts/bundle.sh`. Reading the Dock is safe: `defaults read com.apple.dock persistent-apps`.
+  Writing it, or `killall Dock`, changes the Mac someone is using.
+- The System Settings page addresses are `x-apple.systempreferences:<extension bundle ID>`. The
+  IDs on this macOS are in the `Info.plist` of each `/System/Library/ExtensionKit/Extensions/*.appex`
+  whose `EXExtensionPointIdentifier` is `com.apple.Settings.extension.ui`.
+- In Swift Testing, `#expect(rect.minX == 89 + 30)` fails for a `CGFloat` though the values
+  are equal: the macro types the literals apart. Write `CGFloat(89 + 30)`.
+- In `scripts/*.sh`, which run with `set -o pipefail`, `cmd | grep -q` can fail when grep exits
+  early and `cmd` gets a broken pipe. Capture the output into a variable and match that.
 
 ## Build
 
 ```sh
 swift build && swift test
-scripts/bundle.sh            # builds "build/Simpler Mac.app", launches nothing
+scripts/bundle.sh            # builds "build/Simpler Mac.app" with the Apps Menu inside, launches nothing
 scripts/render-previews.sh   # draws the panel and Settings to build/renders, no window
-scripts/render-icon.sh       # redraws the app icon from Sources/SimplerMacCore/AppIconDrawing.swift
+scripts/render-icon.sh       # redraws the app's and the Apps Menu's icons from Sources/SimplerMacCore/AppIconDrawing.swift
 ```
 
 Run the built bundle, not `swift run`. The bundle carries the Info.plist that keeps the app out
@@ -135,9 +206,16 @@ across the rename:
 - `Sources/simpler-mac`: the app. The menu bar panel, Settings, the updater, the drawings
   for each simplification's picture, and each simplification's system side: event taps,
   Accessibility calls, `CFPreferences` writes, and restarting the Dock.
+- `Sources/AppsMenuKit`: what Simpler Mac and the Apps Menu app both show of the Apps Menu:
+  its file, each thing's icon, opening a thing, and the panel.
+- `Sources/apps-menu`: the Apps Menu app, which `scripts/bundle.sh` nests at
+  `Contents/Helpers/Apps Menu.app` and signs before the outer app, with the same identity and
+  options, so a release notarizes it with the rest.
 
 To add a simplification, write one type that conforms to `Simplification` in a file of its
-own, and add one line to `SimplificationRegistry`. One that only changes macOS settings is a
+own, and add one line to `SimplificationRegistry`. A simplification whose switch is its whole
+setup does that setup in `switchedOn()`, which the controller calls only when the person turns
+the switch on, never at launch. One that only changes macOS settings is a
 `PreferenceChangeSpec` in `SimplerMacCore` (`SettingSimplifications.swift`) and a three-line
 subclass of `PreferenceSimplification` that names it. `PreferenceChanger` holds its rules, with
 tests against a preference store in memory. A value can be a Boolean, number, string, or
@@ -163,7 +241,11 @@ still fits, and it remembers its size. Its sidebar has three headings:
   Each row has its icon and two lines: its short name, and under it where it stands in its
   own words, such as "Dock" over "Locked" or "Not changed", or "Waiting for permission" while
   it waits for access. A simplification's page has its name, sentence and switch at the top,
-  then its explanation and picture.
+  then its explanation and picture. The Apps Menu's page has, in place of those, its things:
+  whether the panel shows a grid or a list, the things in an area of fixed height with a "…"
+  menu for the page's own view, and one split button, **Add App…**, with **Add Web Page…** and
+  **Add Settings Page…** under its arrow. A right-click on a thing opens, changes or removes it,
+  and the Delete key removes the selected one. Things stay in the order they were added.
 - **Other**: Debugging, which is always last.
 
 The headings depart from the other Mac apps in this family, whose Settings sidebar is one
