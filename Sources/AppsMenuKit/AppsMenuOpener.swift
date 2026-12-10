@@ -25,7 +25,7 @@ public enum AppsMenuOpener {
                 workspace.open(address)
             }
         case .settingsPage(let page):
-            workspace.open(page.address)
+            if let address = page.address { workspace.open(address) }
         }
     }
 
@@ -71,7 +71,7 @@ public enum AppsMenuOpener {
     }
 
     /// An app's name as the Finder shows it, without ".app".
-    public static func displayName(of url: URL) -> String {
+    public nonisolated static func displayName(of url: URL) -> String {
         let name = FileManager.default.displayName(atPath: url.path)
         return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
     }

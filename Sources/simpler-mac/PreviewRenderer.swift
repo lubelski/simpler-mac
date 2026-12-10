@@ -138,6 +138,10 @@ enum PreviewRenderer {
             // the menu. Its grid, light and dark, is settings-simplification-apps-menu above.
             ("settings-simplification-\(AppsMenu.id)-list", .simplification(AppsMenu.id),
              model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageAsList), [("light", .aqua)]),
+            ("settings-simplification-\(AppsMenu.id)-sections", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageWithSections), [("light", .aqua)]),
+            ("settings-simplification-\(AppsMenu.id)-sections-list", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageWithSectionsAsList), [("light", .aqua)]),
             ("settings-simplification-\(AppsMenu.id)-empty", .simplification(AppsMenu.id),
              model(trusted: true, on: mixed, appsMenu: .empty), [("light", .aqua)]),
             ("settings-debugging", .debugging, model(trusted: true, activity: sample), looks),
@@ -231,6 +235,9 @@ enum PreviewRenderer {
             ("list", AppsMenuSamples.panelAsList, "", nil, [("light", .aqua)]),
             ("filtered", AppsMenuSamples.panel, "ba", nil, [("light", .aqua)]),
             ("nothing-matches", AppsMenuSamples.panel, "zoom", nil, [("light", .aqua)]),
+            ("sections-grid", AppsMenuSamples.panelWithSections, "", nil, looks),
+            ("sections-list", AppsMenuSamples.panelWithSectionsAsList, "", nil, [("light", .aqua)]),
+            ("sections-filtered", AppsMenuSamples.panelWithSections, "e", nil, [("light", .aqua)]),
             ("empty", .empty, "", nil, [("light", .aqua)]),
         ]
         for (name, contents, query, highlighted, styles) in panelStates {
@@ -243,6 +250,29 @@ enum PreviewRenderer {
                         .padding(28)
                         .background(Color.primary.opacity(0.08)),
                     size: nil, defaults: defaults, appearance: appearance))
+            }
+        }
+
+        // The Add sheet's three parts, with placeholder lists: two apps ticked and two in the
+        // menu, a search of the settings pages with one in the menu and one ticked, and a web
+        // page typed in.
+        let sheetLibrary = AppsMenuLibrary(previewContents: AppsMenuSamples.page)
+        let sheets: [(String, AppsMenuAddSheet, [(String, NSAppearance.Name)])] = [
+            ("apps", AppsMenuAddSheet(
+                library: sheetLibrary, replacing: nil, sources: AppsMenuSamples.sources, part: .apps,
+                ticked: ["/System/Applications/Messages.app", "/System/Applications/Notes.app"],
+                apps: AppsMenuSamples.indexedApps, dismiss: {}), looks),
+            ("settings", AppsMenuAddSheet(
+                library: sheetLibrary, replacing: nil, sources: AppsMenuSamples.sources, part: .settings, query: "pri",
+                ticked: ["com.apple.settings.PrivacySecurity.extension"],
+                settingsPages: AppsMenuSamples.indexedSettingsPages, dismiss: {}), [("light", .aqua)]),
+            ("web-page", AppsMenuAddSheet(
+                library: sheetLibrary, replacing: nil, sources: AppsMenuSamples.sources, part: .webPage,
+                address: "example.com/bank", name: "Bank", dismiss: {}), [("light", .aqua)]),
+        ]
+        for (name, sheet, styles) in sheets {
+            for (look, appearance) in styles {
+                save("apps-menu-add-\(name)-\(look)", window(sheet, size: nil, defaults: defaults, appearance: appearance))
             }
         }
 
@@ -341,18 +371,69 @@ private struct MenuBarIconStrip: View {
 /// they show their first letter on a plain tile.
 @MainActor
 enum AppsMenuSamples {
-    private static func app(_ name: String, _ id: String) -> AppsMenuThing {
-        AppsMenuThing(name: name, kind: .app(.init(path: "/System/Applications/\(name).app", bundleIdentifier: id)))
+    private static func app(_ name: String, _ id: String, _ section: String? = nil) -> AppsMenuThing {
+        AppsMenuThing(
+            name: name, kind: .app(.init(path: "/System/Applications/\(name).app", bundleIdentifier: id)), section: section)
     }
 
-    private static func web(_ name: String, _ path: String) -> AppsMenuThing {
+    private static func web(_ name: String, _ path: String, _ section: String? = nil) -> AppsMenuThing {
         AppsMenuThing(name: name, kind: .webPage(.init(
-            address: "https://example.com/\(path)", browserBundleIdentifier: "com.apple.Safari", browserName: "Safari")))
+            address: "https://example.com/\(path)", browserBundleIdentifier: "com.apple.Safari", browserName: "Safari")),
+            section: section)
     }
 
-    private static func settings(_ page: SystemSettingsPage) -> AppsMenuThing {
-        AppsMenuThing(name: page.menuName, kind: .settingsPage(page))
+    private static func settings(_ page: SystemSettingsPage, _ section: String? = nil) -> AppsMenuThing {
+        AppsMenuThing(name: page.menuName, kind: .settingsPage(SettingsPage(page)), section: section)
     }
+
+    private static let everyday = "Everyday", onTheWeb = "On the web", settingsSection = "Settings"
+
+    /// The panel with three sections, as drawn.
+    static let panelWithSections = AppsMenuContents(
+        layout: .grid, sections: [everyday, onTheWeb, settingsSection],
+        things: [
+            app("Mail", "com.apple.mail", everyday), app("Photos", "com.apple.Photos", everyday),
+            app("Messages", "com.apple.MobileSMS", everyday), app("FaceTime", "com.apple.FaceTime", everyday),
+            app("Calendar", "com.apple.iCal", everyday), app("Notes", "com.apple.Notes", everyday),
+            web("Bank", "bank", onTheWeb), web("Doctor", "doctor", onTheWeb),
+            settings(.wifi, settingsSection), settings(.printersAndScanners, settingsSection),
+        ])
+
+    static var panelWithSectionsAsList: AppsMenuContents {
+        AppsMenuContents(layout: .list, sections: panelWithSections.sections, things: panelWithSections.things)
+    }
+
+    /// The Settings page with sections, and one thing in none, which comes first.
+    static let pageWithSections = AppsMenuContents(
+        layout: .grid, sections: [everyday, onTheWeb, settingsSection],
+        things: [
+            app("Calculator", "com.apple.calculator"), app("Mail", "com.apple.mail", everyday),
+            app("Calendar", "com.apple.iCal", everyday), web("Bank", "bank", onTheWeb), web("Doctor", "doctor", onTheWeb),
+            settings(.wifi, settingsSection), settings(.printersAndScanners, settingsSection),
+        ])
+
+    static var pageWithSectionsAsList: AppsMenuContents {
+        AppsMenuContents(layout: .list, sections: pageWithSections.sections, things: pageWithSections.things)
+    }
+
+    /// The Add sheet's lists: apps that come with macOS, and a few pages of System Settings.
+    static let indexedApps: [IndexedApp] = AppsMenuAppIndex.listed(
+        [("Calculator", "com.apple.calculator"), ("Calendar", "com.apple.iCal"), ("FaceTime", "com.apple.FaceTime"),
+         ("Mail", "com.apple.mail"), ("Maps", "com.apple.Maps"), ("Messages", "com.apple.MobileSMS"),
+         ("Notes", "com.apple.Notes"), ("Photos", "com.apple.Photos"), ("Weather", "com.apple.weather")]
+            .map { IndexedApp(name: $0.0, path: "/System/Applications/\($0.0).app", bundleIdentifier: $0.1) })
+
+    static let indexedSettingsPages: [IndexedSettingsPage] = SettingsPageIndex.listed(
+        SystemSettingsPage.allCases.map { IndexedSettingsPage(extensionID: $0.settingsExtension, name: $0.name) }
+            + [IndexedSettingsPage(extensionID: "com.apple.settings.PrivacySecurity.extension", name: "Privacy & Security")])
+
+    /// Placeholder sources for the Add sheet: the lists above, Safari as the one browser, and
+    /// no network.
+    static let sources = AppsMenuAddSources(
+        apps: { await MainActor.run { indexedApps } },
+        settingsPages: { await MainActor.run { indexedSettingsPages } },
+        browsers: { [AppsMenuOpener.Browser(bundleIdentifier: "com.apple.Safari", name: "Safari")] },
+        title: { _ in nil })
 
     static let page = AppsMenuContents(layout: .grid, things: [
         app("Mail", "com.apple.mail"), app("Calendar", "com.apple.iCal"), web("Bank", "bank"), web("Doctor", "doctor"),

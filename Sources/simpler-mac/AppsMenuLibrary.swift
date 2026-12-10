@@ -40,19 +40,18 @@ final class AppsMenuLibrary {
         save()
     }
 
-    /// Adds things at the end, in the order given.
+    /// Adds things at the end, in the order given, in no section.
     func add(_ new: [AppsMenuThing]) {
         guard !new.isEmpty else { return }
-        contents.things += new
+        contents.add(new)
         save()
         for thing in new { fetchPictureIfWebPage(thing) }
     }
 
-    /// Puts a changed thing back in its place.
+    /// Puts a changed thing back in its place, in its section.
     func replace(_ thing: AppsMenuThing) {
-        guard let index = contents.things.firstIndex(where: { $0.id == thing.id }) else { return }
-        let old = contents.things[index]
-        contents.things[index] = thing
+        guard let old = contents.things.first(where: { $0.id == thing.id }) else { return }
+        contents.replace(thing)
         save()
         if case .webPage(let before) = old.kind, case .webPage(let after) = thing.kind, before.address == after.address {
             return
@@ -64,25 +63,26 @@ final class AppsMenuLibrary {
 
     func remove(_ id: UUID) {
         guard contents.things.contains(where: { $0.id == id }) else { return }
-        contents.things.removeAll { $0.id == id }
+        contents.remove(id)
         storage.removePicture(for: id)
         save()
     }
 
-    /// Whether the app at `url` is in the menu already, by place or bundle ID.
-    func containsApp(at url: URL, bundleIdentifier: String?) -> Bool {
-        contents.things.contains { thing in
-            guard case .app(let app) = thing.kind else { return false }
-            if URL(filePath: app.path).standardizedFileURL == url.standardizedFileURL { return true }
-            return bundleIdentifier != nil && app.bundleIdentifier == bundleIdentifier
-        }
+    /// Moves a thing into a section, making it if it is new, or out of every section for nil.
+    func move(_ id: UUID, toSection name: String?) {
+        contents.move(id, toSection: name)
+        save()
     }
 
-    /// The pages of System Settings in the menu already.
-    var settingsPagesInMenu: Set<SystemSettingsPage> {
-        Set(contents.things.compactMap { thing in
-            if case .settingsPage(let page) = thing.kind { page } else { nil }
-        })
+    func renameSection(_ old: String, to new: String) {
+        contents.renameSection(old, to: new)
+        save()
+    }
+
+    /// Removes a section and keeps its things, in no section.
+    func removeSection(_ name: String) {
+        contents.removeSection(name)
+        save()
     }
 
     private func save() {
