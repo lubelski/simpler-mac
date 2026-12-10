@@ -5,21 +5,23 @@ import IOKit.ps
 import SimplerMacCore
 
 /// Finds what this Mac is like, for the System Settings pages that depend on it: whether it has
-/// a battery or a CD or DVD drive, and whether the person is the guest user. Each check only
-/// reads; none shows anything or asks for anything. The rules that use the answers are in
-/// `SettingsPageIndex.showing`.
+/// a battery, a CD or DVD drive, or a trackpad, and whether the person is the guest user. Each
+/// check only reads; none shows anything or asks for anything. The rules that use the answers
+/// are in `SettingsPageIndex.showing`.
 ///
-/// Whether a mouse or a trackpad is connected, and whether the Mac has Touch ID, are not
-/// checked, so the Mouse, Trackpad and Touch ID & Password pages stay in the list as before
-/// (see the README). For Touch ID, `LAContext.biometryType` was tried: it said Touch ID on a
+/// Whether a mouse is connected, and whether the Mac has Touch ID, are not checked, so the
+/// Mouse and Touch ID & Password pages stay in the list as before (see the README). For Touch ID, `LAContext.biometryType` was tried: it said Touch ID on a
 /// Mac mini with no Touch ID keyboard listed and no finger set up, so it is not the same
 /// answer System Settings goes by.
 enum SettingsPageConditionsReader {
     static func current() -> SettingsPageConditions {
-        SettingsPageConditions(
+        let battery = hasBattery()
+        return SettingsPageConditions(
             facts: [
-                SettingsPageConditions.Fact.battery: hasBattery(),
+                SettingsPageConditions.Fact.battery: battery,
                 SettingsPageConditions.Fact.opticalDrive: hasOpticalDrive(),
+                SettingsPageConditions.Fact.trackpad: SettingsPageConditions.hasTrackpad(
+                    hasBattery: battery, devicesMarkedTrackpad: devicesMarkedTrackpad(), hidUsagePairs: hidUsagePairs()),
                 SettingsPageConditions.Fact.guest: NSUserName() == "Guest",
             ],
             preference: { domain, key in
@@ -42,6 +44,50 @@ enum SettingsPageConditionsReader {
             else { return false }
             return description[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
         }
+    }
+
+    /// How many devices in the I/O Registry the system's drivers mark as a trackpad. Reading the
+    /// registry asks for nothing; Input Monitoring is only for receiving a device's input.
+    static func devicesMarkedTrackpad() -> Int {
+        let marks: [[String: Any]] = [
+            ["HIDDefaultBehavior": "Trackpad"], ["Accessory Category": "Trackpad"], ["TrackpadEmbedded": true],
+        ]
+        return marks.reduce(0) { total, property in
+            total + count(matching: [kIOPropertyMatchKey as String: property])
+        }
+    }
+
+    /// The usage pairs every HID device in the I/O Registry says it has.
+    static func hidUsagePairs() -> [(page: Int, usage: Int)] {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOHIDDevice"), &iterator) == KERN_SUCCESS
+        else { return [] }
+        defer { IOObjectRelease(iterator) }
+        var pairs: [(page: Int, usage: Int)] = []
+        while case let device = IOIteratorNext(iterator), device != 0 {
+            defer { IOObjectRelease(device) }
+            let value = IORegistryEntryCreateCFProperty(device, "DeviceUsagePairs" as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue()
+            for pair in value as? [[String: Any]] ?? [] {
+                if let page = (pair["DeviceUsagePage"] as? NSNumber)?.intValue, let usage = (pair["DeviceUsage"] as? NSNumber)?.intValue {
+                    pairs.append((page, usage))
+                }
+            }
+        }
+        return pairs
+    }
+
+    private static func count(matching: [String: Any]) -> Int {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching as CFDictionary, &iterator) == KERN_SUCCESS
+        else { return 0 }
+        defer { IOObjectRelease(iterator) }
+        var found = 0
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            found += 1
+            IOObjectRelease(service)
+        }
+        return found
     }
 
     /// Whether a CD, DVD or Blu-ray drive is attached, built in or not, from the drives the
