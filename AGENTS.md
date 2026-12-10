@@ -35,9 +35,15 @@ Read `README.md` first for what the app is and how to build it.
   the name this Mac uses, which is the session's rule from a trial where "CDs & DVDs" was
   offered on a Mac with no such page.
 - Sections in the Apps Menu are optional labels over groups of things: "optional labeled
-  sections" in the owner's words (2026-12-09). A menu with no sections is a complete menu,
-  and things outside any section come first with no heading. Sections are made and changed
-  only in Settings, like everything else in the menu.
+  sections" in the owner's words (2026-12-09). A menu with no sections is a complete menu
+  and shows no headings. Once it has a section, things in none sit under "Unfiled", last:
+  "any unfiled item should go into an Unfiled section and that should sort to the bottom"
+  (owner, 2026-12-10). Sections are made and changed only in Settings, like everything else
+  in the menu. There a thing can be dragged from one section to another.
+- An app in the Apps Menu can open a new window or a new tab on each click, a choice made
+  per app in Settings. The owner's words: "one-of per kind", and for Chrome "a new window vs
+  new tab distinction" (2026-12-10). Each app is asked in its own way. None is asked in a
+  way that makes macOS show the person a permission prompt, which is the session's rule.
 - The Dock is written and restarted only when the person flips the Apps Menu's switch,
   never at launch or on a timer. That is the session's rule, from a restart making the Dock
   vanish for a moment.
