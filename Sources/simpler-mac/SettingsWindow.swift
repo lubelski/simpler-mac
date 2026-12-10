@@ -341,6 +341,8 @@ struct SimplificationPageView: View {
     let appsMenu: AppsMenuLibrary
     /// Opens the System Access page and starts the guided grant.
     let showSystemAccess: () -> Void
+    /// The Apps Menu's things area: as tall as the window has room for, at least its minimum.
+    @State private var thingsHeight = AppsMenuSettingsSections.minimumThingsHeight
 
     var body: some View {
         let status = controller.status(of: info.id)
@@ -379,7 +381,7 @@ struct SimplificationPageView: View {
                 }
             }
             if info.id == AppsMenu.id {
-                AppsMenuSettingsSections(library: appsMenu)
+                AppsMenuSettingsSections(library: appsMenu, thingsHeight: thingsHeight)
             } else {
                 Section {
                     Text(info.explanation)
@@ -392,6 +394,17 @@ struct SimplificationPageView: View {
             }
         }
         .formStyle(.grouped)
+        // The Apps Menu's things take the page's free height: the room left below the page's
+        // content goes to them, and when the page is taller than the window they shrink back
+        // to their minimum before the page scrolls. The rest of the page stays where it is.
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom
+                - geometry.contentSize.height
+        } action: { _, spare in
+            guard info.id == AppsMenu.id else { return }
+            let height = max(AppsMenuSettingsSections.minimumThingsHeight, (thingsHeight + spare).rounded(.down))
+            if abs(height - thingsHeight) >= 1 { thingsHeight = height }
+        }
     }
 }
 

@@ -79,10 +79,37 @@ final class AppsMenuLibrary {
         save()
     }
 
-    /// Removes a section and keeps its things, in no section.
+    /// Removes a section and keeps its things, in no section, under "Unfiled".
     func removeSection(_ name: String) {
         contents.removeSection(name)
         save()
+    }
+
+    /// Makes a section, last, with nothing in it. Returns its name, or nil for a name that
+    /// cannot be one.
+    @discardableResult
+    func addSection(_ name: String) -> String? {
+        let added = contents.addSection(name)
+        save()
+        return added
+    }
+
+    func moveSections(fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        contents.moveSections(fromOffsets: offsets, toOffset: destination)
+        save()
+    }
+
+    func moveSection(_ name: String, by step: Int) {
+        contents.moveSection(name, by: step)
+        save()
+    }
+
+    /// Moves a thing dropped on a section, or on "Unfiled". See `AppsMenuSectionDrop`.
+    @discardableResult
+    func drop(_ id: UUID, onto target: AppsMenuDropTarget) -> Bool {
+        guard contents.drop(id, onto: target) else { return false }
+        save()
+        return true
     }
 
     private func save() {

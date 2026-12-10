@@ -214,6 +214,52 @@ public struct AppsMenuPanelView: View {
     }
 }
 
+/// A name under its icon in a grid: one line or two, centered, at the font's own size, cut in
+/// the middle of the second line when it is longer still (`AppsMenuGridName`). It always takes
+/// the height of two lines, so the icons in a row line up and nothing moves when a name
+/// changes. The panel and the Settings page draw names this way.
+public struct AppsMenuGridNameLabel: View {
+    let name: String
+    let font: NSFont
+    let width: CGFloat
+
+    /// - Parameter width: the narrowest the label can be. The lines are worked out for it.
+    public init(name: String, font: NSFont, width: CGFloat) {
+        self.name = name
+        self.font = font
+        self.width = width
+    }
+
+    /// The lines for a name in this font and width. A point is kept spare, so the text system
+    /// never wraps a line the rule says fits.
+    public static func lines(_ name: String, font: NSFont, width: CGFloat) -> AppsMenuGridName.Lines {
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        return AppsMenuGridName.lines(name, width: width - 1) { ceil(($0 as NSString).size(withAttributes: attributes).width) }
+    }
+
+    public var body: some View {
+        let lines = Self.lines(name, font: font, width: width)
+        ZStack(alignment: .top) {
+            // Two lines' room, drawn by the same text system, whatever the name takes.
+            Text("X\nX").hidden().accessibilityHidden(true)
+            Text(lines.text)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(Font(font))
+        .frame(width: width)
+        .accessibilityLabel(name)
+    }
+}
+
+extension View {
+    /// Shows `name` as a plain tooltip when the view cuts it, and nothing otherwise.
+    @ViewBuilder public func fullNameOnHover(_ name: String, when isCut: Bool) -> some View {
+        if isCut { help(name) } else { self }
+    }
+}
+
 /// A section's name over its things: small, grey, and not a control. The panel and the
 /// Settings page draw it the same way.
 public struct AppsMenuSectionHeading: View {
@@ -244,17 +290,19 @@ struct AppsMenuPanelTile: View {
     let hover: () -> Void
     let action: () -> Void
 
+    /// Whether the grid cuts the name, so hovering shows it whole.
+    private var isNameCut: Bool {
+        layout == .grid && AppsMenuGridNameLabel.lines(
+            thing.name, font: .systemFont(ofSize: 12), width: AppsMenuPanelSize.gridLabelWidth).isCut
+    }
+
     var body: some View {
         Button(action: action) {
             switch layout {
             case .grid:
                 VStack(spacing: 6) {
                     AppsMenuThingIcon(thing: thing, size: AppsMenuPanelSize.gridIcon, storage: storage)
-                    Text(thing.name)
-                        .font(.system(size: 12))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, 4)
+                    AppsMenuGridNameLabel(name: thing.name, font: .systemFont(ofSize: 12), width: AppsMenuPanelSize.gridLabelWidth)
                 }
                 .frame(width: AppsMenuPanelSize.gridTile.width - 4, height: AppsMenuPanelSize.gridTile.height - 4)
                 .contentShape(Rectangle())
@@ -277,7 +325,7 @@ struct AppsMenuPanelTile: View {
                 .fill(isHighlighted ? Color.accentColor.opacity(0.18) : .clear))
         .padding(2)
         .onHover { if $0 { hover() } }
-        .help(thing.name)
+        .fullNameOnHover(thing.name, when: isNameCut)
         .accessibilityLabel(thing.name)
         .accessibilityAddTraits(isHighlighted ? .isSelected : [])
     }
