@@ -108,6 +108,10 @@ private let doctor = AppsMenuThing(
         #expect(SystemSettingsPage.wifi.address.absoluteString == "x-apple.systempreferences:com.apple.wifi-settings-extension")
         #expect(SystemSettingsPage.printersAndScanners.settingsExtension == "com.apple.Print-Scan-Settings.extension")
         #expect(Set(SystemSettingsPage.allCases.map(\.settingsExtension)).count == SystemSettingsPage.allCases.count)
+        #expect(SystemSettingsPage.printersAndScanners.menuName == "Printers")
+        #expect(SystemSettingsPage.wifi.menuName == "Wi-Fi")
+        // Short enough to fit under an icon in the panel's grid.
+        #expect(SystemSettingsPage.allCases.allSatisfy { $0.menuName.count <= 13 })
     }
 }
 

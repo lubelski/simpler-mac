@@ -1,4 +1,5 @@
 import AppKit
+import AppsMenuKit
 import SimplerMacCore
 import Observation
 
@@ -12,12 +13,15 @@ final class AppModel {
     let updater: AppUpdater
     /// The guided grant of system access, from Settings, System Access.
     let accessHelper: AccessHelper
+    /// The things in the Apps Menu, as its page in Settings edits them.
+    let appsMenu: AppsMenuLibrary
     @ObservationIgnored private var permissionTimer: Timer?
 
-    init(simplifications: SimplificationController, log: ActivityLog, updater: AppUpdater) {
+    init(simplifications: SimplificationController, log: ActivityLog, updater: AppUpdater, appsMenu: AppsMenuLibrary) {
         self.simplifications = simplifications
         self.log = log
         self.updater = updater
+        self.appsMenu = appsMenu
         accessHelper = AccessHelper(controller: simplifications)
     }
 
@@ -34,7 +38,9 @@ final class AppModel {
         let controller = SimplificationController(
             simplifications: SimplificationRegistry.makeAll(context: context), permission: SystemAccessibilityPermission())
         box.controller = controller
-        let model = AppModel(simplifications: controller, log: log, updater: AppUpdater())
+        let model = AppModel(
+            simplifications: controller, log: log, updater: AppUpdater(),
+            appsMenu: AppsMenuLibrary(storage: .standard, fetchesPictures: true))
         model.begin()
         return model
     }
@@ -42,6 +48,9 @@ final class AppModel {
     /// Starts the simplifications whose switches are on, if access allows, and keeps reading the
     /// Accessibility state, since the system sends no notice when the person changes it.
     private func begin() {
+        // An Apps Menu left running from another copy, such as the one this update replaced,
+        // quits, so the next click on its Dock icon starts the one in this bundle.
+        AppsMenuHelperProcess.askOtherBuildsToQuit()
         simplifications.refreshPermission()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.simplifications.refreshPermission() }

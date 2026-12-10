@@ -6,6 +6,7 @@ import SimplerMacCore
 /// own and add one line here.
 enum SimplificationRegistry {
     @MainActor static let all: [any Simplification.Type] = [
+        AppsMenuSimplification.self,
         BlockFullscreenSimplification.self,
         DesktopClickKeepsWindowsSimplification.self,
         KeepStageManagerOffSimplification.self,

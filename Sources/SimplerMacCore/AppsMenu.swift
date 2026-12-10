@@ -164,6 +164,16 @@ public enum SystemSettingsPage: String, Codable, Sendable, CaseIterable, Identif
         }
     }
 
+    /// The name the thing gets in the menu: the page's name, shortened where it would not fit
+    /// under an icon in the panel's grid.
+    public var menuName: String {
+        switch self {
+        case .printersAndScanners: "Printers"
+        case .softwareUpdate: "Updates"
+        default: name
+        }
+    }
+
     /// The SF Symbol on the small badge over the System Settings icon.
     public var symbolName: String {
         switch self {
