@@ -59,10 +59,16 @@ off is the point of that switch. None of the five needs Accessibility access.
 
 One icon in the Dock, beside the Finder, that opens a small panel holding a fixed set of things
 to open: apps, web pages, and pages of System Settings. It is like Launchpad without the full
-screen and without every app. The panel has a small search field at the top, which has the
-keyboard focus when the panel opens and filters only what is in the menu; Return opens the
-first match. A click on a thing opens it and closes the panel, and Escape, a click elsewhere or
-a second click on the Dock icon close it. Nothing in the panel can be dragged, removed, renamed
+screen and without every app. The panel shows the things as a grid of four across, with
+icons large enough that a name such as "Google Chrome" fits under its own, or as a list. A
+small search field at the top filters only what is in the menu. It does not have the keyboard
+focus when the panel opens: typing a letter moves the focus into it with that letter, and so
+does a click in it. The arrow keys move one highlight between the things, up and down in the
+list and all four ways in the grid, and Return opens it. A search highlights its first match;
+while text is typed, left and right move in the text and up and down step through the
+matches. A click on a thing opens it and closes the panel. Escape, a click elsewhere or a
+second click on the Dock icon close it, and hand the keyboard back to the app that was in
+front. Nothing in the panel can be dragged, removed, renamed
 or reordered, and it has no right-click menu. Whoever sets up the Mac chooses the things in
 Settings.
 
@@ -153,8 +159,20 @@ none is, such as while the app waits for access.
   `Sources/simpler-mac/AppsMenu*.swift`.
 - The Apps Menu renders to `build/renders/settings-simplification-apps-menu-*.png` (grid light
   and dark, `-list`, `-empty`, and `settings-window-minimum-apps-menu-*`) and
-  `build/renders/apps-menu-panel-*.png` (grid, list, filtered, nothing matches, empty). The
-  renders use apps that come with macOS and web pages at `example.com`, which have no picture.
+  `build/renders/apps-menu-panel-*.png` (grid, a highlight, list, filtered, nothing matches,
+  empty). The renders use apps that come with macOS, web pages at `example.com`, which have no
+  picture, and Google Chrome, for its long name, where it is installed.
+- The panel's keys are handled by a local key monitor in the Apps Menu app, before the search
+  field sees them (`AppsMenuPanelModel.handleKeyDown`, rules in `AppsMenuPanelKey` and
+  `AppsMenuHighlight`). A key left only to the field's delegate (`doCommandBy`) did not reach it
+  on screen: the delegate saw Escape in a test window but not on the real Mac.
+- Key and focus handling can be tried in a test without a screen: put the panel's
+  `NSHostingView` in an `NSPanel` subclass whose `isKeyWindow` is true, never order it front,
+  and send it `NSEvent.keyEvent(...)` with `window.sendEvent`. `NSApp.sendEvent` does not
+  deliver to such a window, so call the monitor's handler, then `sendEvent`, as the app would.
+  A throwaway test target that depends on `AppsMenuKit` is enough; do not keep it.
+- On macOS 27, `NSSearchField` draws its magnifier and cancel buttons in a SwiftUI view of its
+  own that sits over the field, so a hit test on the field lands on that view, not on the field.
 - To see the bundle's layout without running it: `ls -R "build/Simpler Mac.app/Contents/Helpers"`
   and `codesign -dv "build/Simpler Mac.app/Contents/Helpers/Apps Menu.app"` after
   `scripts/bundle.sh`. Reading the Dock is safe: `defaults read com.apple.dock persistent-apps`.

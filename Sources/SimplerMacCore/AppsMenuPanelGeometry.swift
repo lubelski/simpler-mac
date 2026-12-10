@@ -16,7 +16,14 @@ public enum DockEdge: String, Sendable, CaseIterable {
 /// while the search filters, so the panel does not jump while the person types.
 public enum AppsMenuPanelSize {
     public static let gridColumns = 4
-    public static let gridTile = CGSize(width: 88, height: 92)
+    /// Each thing's cell in the grid. Wide enough for a name such as "Google Chrome" (88 points
+    /// at the 12-point label size) on one line, with room between the icons.
+    public static let gridTile = CGSize(width: 112, height: 112)
+    /// The icon in the grid.
+    public static let gridIcon: CGFloat = 72
+    /// The room a name has under its icon: the cell, less its 2-point inset on each side and
+    /// the label's 4-point padding on each side.
+    public static var gridLabelWidth: CGFloat { gridTile.width - 4 - 8 }
     /// Rows the grid shows before it scrolls.
     public static let gridMaxRows = 5
     public static let listWidth: CGFloat = 280
@@ -176,21 +183,5 @@ public enum AppsMenuPanelClose: Equatable, Sendable {
     /// with no panel open, and not after opening a thing.
     public func givesFocusBack(isActive: Bool, isPanelOpen: Bool) -> Bool {
         self != .opened && isActive && !isPanelOpen
-    }
-}
-
-/// The keys the panel handles before the search field sees them.
-///
-/// Escape closes the panel. It is caught as the key arrives, before the search field and the
-/// system's text input handle it, since those can take an Escape for themselves, such as to
-/// dismiss a suggestion, and the panel then stayed open. An Escape with Command, Option or
-/// Control held is left alone, and so is one typed while an input method is composing text,
-/// where Escape cancels the composition.
-public enum AppsMenuPanelKey {
-    /// The Escape key's virtual key code (`kVK_Escape`).
-    public static let escape: UInt16 = 53
-
-    public static func closesPanel(keyCode: UInt16, hasCommandOptionOrControl: Bool, isComposing: Bool) -> Bool {
-        keyCode == escape && !hasCommandOptionOrControl && !isComposing
     }
 }

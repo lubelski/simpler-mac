@@ -25,6 +25,8 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
     private let ownBuild = AppsMenuHelperBuild.identity(info: Bundle.main.infoDictionary)
     private let storage = AppsMenuStorage.standard
     private var panel: AppsMenuWindow?
+    /// What the open panel holds: its search and its highlight.
+    private var panelModel: AppsMenuPanelModel?
     private var clickMonitor: Any?
     private var keyMonitor: Any?
     /// When the panel last closed because of a click or a focus change elsewhere. A Dock click
@@ -81,15 +83,15 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
 
     private func showPanel() {
         // Read the list each time, so a change in Settings shows on the next click.
-        let contents = storage.load()
-        let view = AppsMenuPanelView(
-            contents: contents, storage: storage,
+        let model = AppsMenuPanelModel(
+            contents: storage.load(),
             open: { [weak self] thing in
                 AppsMenuOpener.open(thing)
                 self?.closePanel(.opened)
             },
             close: { [weak self] in self?.closePanel(.dismissed) })
-        let size = view.size
+        let view = AppsMenuPanelView(model: model, storage: storage)
+        let size = model.size
 
         let pointer = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) } ?? NSScreen.main
@@ -101,7 +103,8 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
             dockEdge: edge)
 
         let panel = panel ?? makePanel()
-        // A new view each time, so the search starts empty and takes the focus again.
+        // A new view each time, so the search starts empty with nothing highlighted. The search
+        // field does not take the focus until the person types or clicks in it.
         let hosting = NSHostingView(rootView: view)
         hosting.frame = CGRect(origin: .zero, size: size)
         panel.contentView = hosting
@@ -110,9 +113,10 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
         panel.makeKeyAndOrderFront(nil)
         panel.invalidateShadow()
         self.panel = panel
+        panelModel = model
         closedForClickOutsideAt = nil
         watchClicksOutside()
-        watchEscape()
+        watchKeys()
     }
 
     private func makePanel() -> AppsMenuWindow {
@@ -138,9 +142,10 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
         isClosing = true
         defer { isClosing = false }
         stopWatchingClicks()
-        stopWatchingEscape()
+        stopWatchingKeys()
         panel.orderOut(nil)
         panel.contentView = nil
+        panelModel = nil
         switch reason {
         case .opened:
             break
@@ -176,31 +181,25 @@ final class AppsMenuController: NSObject, NSApplicationDelegate, NSWindowDelegat
         }
     }
 
-    /// Escape closes the panel. It is caught as it arrives in this app, before the search field
-    /// and the system's text input see it, since they can keep an Escape for themselves and
-    /// leave the panel open. See `AppsMenuPanelKey`.
-    private func watchEscape() {
-        stopWatchingEscape()
+    /// Each key goes to the panel as it arrives in this app, before the search field and the
+    /// system's text input see it, since they can keep a key for themselves, as an Escape that
+    /// dismissed a suggestion once left the panel open. The panel closes on Escape, moves its
+    /// highlight with the arrows, opens it on Return, and starts a search on a letter. See
+    /// `AppsMenuPanelKey`.
+    private func watchKeys() {
+        stopWatchingKeys()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let keyCode = event.keyCode
-            let hasModifiers = !event.modifierFlags.intersection([.command, .option, .control]).isEmpty
-            let windowNumber = event.windowNumber
-            let closed = MainActor.assumeIsolated { () -> Bool in
-                guard let self, let panel = self.panel, panel.isVisible,
-                      windowNumber <= 0 || windowNumber == panel.windowNumber
+            let used = MainActor.assumeIsolated { () -> Bool in
+                guard let self, let panel = self.panel, panel.isVisible, let model = self.panelModel,
+                      event.windowNumber <= 0 || event.windowNumber == panel.windowNumber
                 else { return false }
-                let composing = (panel.firstResponder as? NSTextView)?.hasMarkedText() ?? false
-                guard AppsMenuPanelKey.closesPanel(
-                    keyCode: keyCode, hasCommandOptionOrControl: hasModifiers, isComposing: composing)
-                else { return false }
-                self.closePanel(.dismissed)
-                return true
+                return model.handleKeyDown(event)
             }
-            return closed ? nil : event
+            return used ? nil : event
         }
     }
 
-    private func stopWatchingEscape() {
+    private func stopWatchingKeys() {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
     }

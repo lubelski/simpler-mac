@@ -418,8 +418,13 @@ private final class FakeDockAppsStore: DockAppsStore {
         let five = AppsMenuPanelSize.size(count: 5, layout: .grid)
         #expect(one == four)
         #expect(five.height == four.height + AppsMenuPanelSize.gridTile.height)
-        #expect(four.width == CGFloat(88 * 4 + 24))
+        #expect(four.width == CGFloat(112 * 4 + 24))
         #expect(AppsMenuPanelSize.size(count: 20, layout: .grid) == AppsMenuPanelSize.size(count: 40, layout: .grid))
+        // A quarter larger than the first version's 56-point icons and 376-point panel.
+        #expect(AppsMenuPanelSize.gridIcon >= 56 * 1.25)
+        #expect(four.width >= 376 * 1.25)
+        // "Google Chrome" measures 88.15 points in the 12-point system font on macOS 27.
+        #expect(AppsMenuPanelSize.gridLabelWidth >= 89)
         #expect(AppsMenuPanelSize.size(count: 3, layout: .list).height == CGFloat(12 + 40 + 34 * 3 + 12))
         #expect(AppsMenuPanelSize.size(count: 12, layout: .list) == AppsMenuPanelSize.size(count: 30, layout: .list))
         #expect(AppsMenuPanelSize.size(count: 0, layout: .grid) == AppsMenuPanelSize.empty)
@@ -510,16 +515,146 @@ private final class FakeDockAppsStore: DockAppsStore {
         #expect(!AppsMenuPanelClose.dismissed.givesFocusBack(isActive: false, isPanelOpen: false))
         #expect(!AppsMenuPanelClose.clickOutside.givesFocusBack(isActive: true, isPanelOpen: true))
     }
+}
 
-    @Test func escapeClosesThePanel() {
-        #expect(AppsMenuPanelKey.closesPanel(keyCode: 53, hasCommandOptionOrControl: false, isComposing: false))
+@Suite struct AppsMenuPanelKeyTests {
+    private func action(
+        _ keyCode: UInt16, _ characters: String? = nil, modifiers: Bool = false, composing: Bool = false,
+        focused: Bool = false, empty: Bool = true
+    ) -> AppsMenuPanelKey.Action {
+        AppsMenuPanelKey.action(
+            keyCode: keyCode, characters: characters, hasCommandOrControl: modifiers, isComposing: composing,
+            searchFieldFocused: focused, searchTextIsEmpty: empty)
     }
 
-    @Test func otherKeysAndEscapeWithModifiersOrWhileComposingAreLeftAlone() {
-        // Return (36) and the letter A (0).
-        #expect(!AppsMenuPanelKey.closesPanel(keyCode: 36, hasCommandOptionOrControl: false, isComposing: false))
-        #expect(!AppsMenuPanelKey.closesPanel(keyCode: 0, hasCommandOptionOrControl: false, isComposing: false))
-        #expect(!AppsMenuPanelKey.closesPanel(keyCode: 53, hasCommandOptionOrControl: true, isComposing: false))
-        #expect(!AppsMenuPanelKey.closesPanel(keyCode: 53, hasCommandOptionOrControl: false, isComposing: true))
+    @Test func escapeClosesThePanelFromEveryState() {
+        #expect(action(53, "\u{1b}") == .close)
+        #expect(action(53, "\u{1b}", focused: true) == .close)
+        #expect(action(53, "\u{1b}", focused: true, empty: false) == .close)
+    }
+
+    @Test func escapeIsLeftToAnInputMethodComposingText() {
+        #expect(action(53, "\u{1b}", composing: true, focused: true, empty: false) == .pass)
+    }
+
+    @Test func shortcutsAreLeftToTheWindow() {
+        #expect(action(53, "\u{1b}", modifiers: true) == .pass)
+        #expect(action(0, "a", modifiers: true) == .pass)
+    }
+
+    @Test func returnAndEnterOpenTheHighlightedThing() {
+        #expect(action(36, "\r") == .openHighlighted)
+        #expect(action(76, "\u{3}") == .openHighlighted)
+        #expect(action(36, "\r", focused: true, empty: false) == .openHighlighted)
+    }
+
+    @Test func theArrowsMoveTheHighlight() {
+        #expect(action(123) == .move(.left))
+        #expect(action(124) == .move(.right))
+        #expect(action(125) == .move(.down))
+        #expect(action(126) == .move(.up))
+        // In the search field with nothing typed, all four still move it.
+        #expect(action(123, focused: true) == .move(.left))
+    }
+
+    @Test func whileTextIsTypedLeftAndRightBelongToTheTextAndUpAndDownStillMove() {
+        #expect(action(123, focused: true, empty: false) == .pass)
+        #expect(action(124, focused: true, empty: false) == .pass)
+        #expect(action(125, focused: true, empty: false) == .move(.down))
+        #expect(action(126, focused: true, empty: false) == .move(.up))
+    }
+
+    @Test func typingALetterStartsASearch() {
+        #expect(action(11, "b") == .startSearch)
+        #expect(action(11, "B") == .startSearch)
+        #expect(action(49, " ") == .startSearch)
+        // Once the field has the focus, the letters are its own.
+        #expect(action(11, "b", focused: true) == .pass)
+    }
+
+    @Test func otherKeysAreLeftAlone() {
+        #expect(action(48, "\t") == .pass)
+        #expect(action(51, "\u{7f}") == .pass)
+        #expect(action(122, "\u{f704}") == .pass)
+    }
+
+    @Test func typedTextIsTold() {
+        #expect(AppsMenuPanelKey.isTypedText("a"))
+        #expect(AppsMenuPanelKey.isTypedText("é"))
+        #expect(!AppsMenuPanelKey.isTypedText(nil))
+        #expect(!AppsMenuPanelKey.isTypedText(""))
+        #expect(!AppsMenuPanelKey.isTypedText("\r"))
+        #expect(!AppsMenuPanelKey.isTypedText("\u{7f}"))
+        #expect(!AppsMenuPanelKey.isTypedText("\u{f700}"))
+    }
+}
+
+@Suite struct AppsMenuHighlightTests {
+    private func move(_ from: Int?, _ arrow: AppsMenuArrow, count: Int = 10, _ layout: AppsMenuLayout = .grid) -> Int? {
+        AppsMenuHighlight.moved(from: from, arrow: arrow, count: count, layout: layout)
+    }
+
+    @Test func theFirstPressHighlightsTheFirstThingWhicheverArrow() {
+        for arrow in AppsMenuArrow.allCases {
+            #expect(move(nil, arrow) == 0)
+            #expect(move(nil, arrow, .list) == 0)
+        }
+        #expect(move(nil, .down, count: 0) == nil)
+        // A highlight left past the end of a shorter list of matches starts over.
+        #expect(move(12, .right) == 0)
+    }
+
+    /// Ten things in four columns: rows 0-3, 4-7, 8-9.
+    @Test func inTheGridLeftAndRightFollowTheOrderAcrossRows() {
+        #expect(move(1, .right) == 2)
+        #expect(move(3, .right) == 4)
+        #expect(move(4, .left) == 3)
+        #expect(move(0, .left) == 0)
+        #expect(move(9, .right) == 9)
+    }
+
+    @Test func inTheGridUpAndDownMoveARow() {
+        #expect(move(1, .down) == 5)
+        #expect(move(5, .down) == 9)
+        #expect(move(5, .up) == 1)
+        #expect(move(2, .up) == 2)
+        // Nothing straight below 6 and 7: the last thing, on the row below.
+        #expect(move(6, .down) == 9)
+        #expect(move(7, .down) == 9)
+        // On the last row, down stays.
+        #expect(move(8, .down) == 8)
+        #expect(move(9, .down) == 9)
+    }
+
+    @Test func aGridOfOneRowKeepsUpAndDownInPlace() {
+        #expect(move(2, .down, count: 3) == 2)
+        #expect(move(2, .up, count: 3) == 2)
+    }
+
+    @Test func inTheListOnlyUpAndDownMove() {
+        #expect(move(0, .down, .list) == 1)
+        #expect(move(1, .up, .list) == 0)
+        #expect(move(0, .up, .list) == 0)
+        #expect(move(9, .down, .list) == 9)
+        #expect(move(4, .left, .list) == 4)
+        #expect(move(4, .right, .list) == 4)
+    }
+
+    /// Typing "ba" in a grid leaves two matches on one row. Up and down still step between
+    /// them, since left and right belong to the text.
+    @Test func whileTypingUpAndDownStepThroughTheMatchesInOrder() {
+        #expect(AppsMenuHighlight.arrowLayout(panel: .grid, typingInSearch: true) == .list)
+        #expect(AppsMenuHighlight.arrowLayout(panel: .grid, typingInSearch: false) == .grid)
+        #expect(AppsMenuHighlight.arrowLayout(panel: .list, typingInSearch: true) == .list)
+        let layout = AppsMenuHighlight.arrowLayout(panel: .grid, typingInSearch: true)
+        #expect(AppsMenuHighlight.moved(from: 0, arrow: .down, count: 2, layout: layout) == 1)
+        #expect(AppsMenuHighlight.moved(from: 1, arrow: .up, count: 2, layout: layout) == 0)
+    }
+
+    @Test func aSearchHighlightsItsFirstMatch() {
+        #expect(AppsMenuHighlight.afterSearch(query: "ba", matchCount: 3) == 0)
+        #expect(AppsMenuHighlight.afterSearch(query: "zoom", matchCount: 0) == nil)
+        #expect(AppsMenuHighlight.afterSearch(query: "", matchCount: 10) == nil)
+        #expect(AppsMenuHighlight.afterSearch(query: "  ", matchCount: 10) == nil)
     }
 }
