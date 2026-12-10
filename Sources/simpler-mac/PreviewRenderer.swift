@@ -253,22 +253,32 @@ enum PreviewRenderer {
             }
         }
 
-        // The Add sheet's three parts, with placeholder lists: two apps ticked and two in the
-        // menu, a search of the settings pages with one in the menu and one ticked, and a web
-        // page typed in.
+        // The Add sheet's three parts, with placeholder lists: two apps and a settings page
+        // ticked, which the button counts from every part ("Add 3", and "Add 4" with the web
+        // page typed in), two apps in the menu, and a search of the settings pages with one in
+        // the menu. Then apps that share a name, each with its folder under the name.
         let sheetLibrary = AppsMenuLibrary(previewContents: AppsMenuSamples.page)
+        let tickedApps: Set<String> = ["/System/Applications/Messages.app", "/System/Applications/Notes.app"]
+        let tickedPages: Set<String> = ["com.apple.settings.PrivacySecurity.extension"]
         let sheets: [(String, AppsMenuAddSheet, [(String, NSAppearance.Name)])] = [
             ("apps", AppsMenuAddSheet(
                 library: sheetLibrary, replacing: nil, sources: AppsMenuSamples.sources, part: .apps,
-                ticked: ["/System/Applications/Messages.app", "/System/Applications/Notes.app"],
-                apps: AppsMenuSamples.indexedApps, dismiss: {}), looks),
+                tickedApps: tickedApps, tickedSettingsPages: tickedPages,
+                apps: AppsMenuSamples.indexedApps, settingsPages: AppsMenuSamples.indexedSettingsPages, dismiss: {}), looks),
             ("settings", AppsMenuAddSheet(
                 library: sheetLibrary, replacing: nil, sources: AppsMenuSamples.sources, part: .settings, query: "pri",
-                ticked: ["com.apple.settings.PrivacySecurity.extension"],
-                settingsPages: AppsMenuSamples.indexedSettingsPages, dismiss: {}), [("light", .aqua)]),
+                tickedApps: tickedApps, tickedSettingsPages: tickedPages,
+                apps: AppsMenuSamples.indexedApps, settingsPages: AppsMenuSamples.indexedSettingsPages, dismiss: {}),
+             [("light", .aqua)]),
             ("web-page", AppsMenuAddSheet(
                 library: sheetLibrary, replacing: nil, sources: AppsMenuSamples.sources, part: .webPage,
+                tickedApps: tickedApps, tickedSettingsPages: tickedPages,
+                apps: AppsMenuSamples.indexedApps, settingsPages: AppsMenuSamples.indexedSettingsPages,
                 address: "example.com/bank", name: "Bank", dismiss: {}), [("light", .aqua)]),
+            ("same-name", AppsMenuAddSheet(
+                library: sheetLibrary, replacing: nil, sources: AppsMenuSamples.sources, part: .apps, query: "sample",
+                tickedApps: ["/Applications/Sample Chat.app"],
+                apps: AppsMenuSamples.indexedAppsWithSameNames, dismiss: {}), looks),
         ]
         for (name, sheet, styles) in sheets {
             for (look, appearance) in styles {
@@ -422,6 +432,20 @@ enum AppsMenuSamples {
          ("Mail", "com.apple.mail"), ("Maps", "com.apple.Maps"), ("Messages", "com.apple.MobileSMS"),
          ("Notes", "com.apple.Notes"), ("Photos", "com.apple.Photos"), ("Weather", "com.apple.weather")]
             .map { IndexedApp(name: $0.0, path: "/System/Applications/\($0.0).app", bundleIdentifier: $0.1) })
+
+    /// The list with made-up apps that share a name: one in Applications and one in a web
+    /// browser's folder of web apps, and one in Applications and one in Utilities, beside one
+    /// whose name is its own. None of them exists, so each shows the plain app icon.
+    static let indexedAppsWithSameNames: [IndexedApp] = AppsMenuAppIndex.listed(indexedApps + [
+        IndexedApp(name: "Sample Chat", path: "/Applications/Sample Chat.app", bundleIdentifier: "com.example.chat"),
+        IndexedApp(
+            name: "Sample Chat", path: "/Users/placeholder/Applications/Chrome Apps.localized/Sample Chat.app",
+            bundleIdentifier: "com.example.chat.webapp"),
+        IndexedApp(name: "Sample Notes", path: "/Applications/Sample Notes.app", bundleIdentifier: "com.example.notes"),
+        IndexedApp(
+            name: "Sample Notes", path: "/Applications/Utilities/Sample Notes.app", bundleIdentifier: "com.example.notes.old"),
+        IndexedApp(name: "Sample Paint", path: "/Applications/Sample Paint.app", bundleIdentifier: "com.example.paint"),
+    ])
 
     static let indexedSettingsPages: [IndexedSettingsPage] = SettingsPageIndex.listed(
         SystemSettingsPage.allCases.map { IndexedSettingsPage(extensionID: $0.settingsExtension, name: $0.name) }

@@ -108,15 +108,21 @@ Settings.
 - **Adding.** One **Add…** button in Settings opens "Add to the Apps Menu", with three parts.
   **Apps** lists every app in `/Applications`, `/System/Applications` and `~/Applications`,
   and one level of folders in them such as Utilities, found when the sheet opens by reading
-  those folders. Several can be ticked at once, and **Choose Another App…** opens the open
-  panel for an app somewhere else. **Settings** lists every page of System Settings the Mac
-  has, read from the System Settings extensions in `/System/Library/ExtensionKit/Extensions`
+  those folders. Several can be ticked at once. Where two or more rows have the same name,
+  such as an app in Applications and a web app of that name in Chrome Apps, each of them
+  shows its folder in a quiet second line; a row whose name is its own shows only the name.
+  **Choose Another App…** opens the open panel for an app somewhere else, and puts the
+  chosen apps in the list, ticked. **Settings** lists the pages of System Settings this Mac
+  shows, read from the System Settings extensions in `/System/Library/ExtensionKit/Extensions`
   that say they open from an `x-apple.systempreferences:` address, by the names System
-  Settings shows. A few are left out: the ones for schools, for managed Macs, and two that
-  are not pages of their own. **Web Page** takes an address, a name and the browser; the name
-  fills in from the address, with the page's title when it comes back within a few seconds,
-  until a name is typed. Each list has its own search, and things already in the menu are
-  grey and say so.
+  Settings shows on this Mac: "Energy", not "Battery", on a Mac without a battery, and no "CDs
+  & DVDs" without a disc drive. A few are left out: the ones for schools, for managed Macs, and
+  two that are not pages of their own. **Web Page** takes an address, a name and the browser;
+  the name fills in from the address, with the page's title when it comes back within a few
+  seconds, until a name is typed. Each list has its own search, and things already in the menu
+  are grey and say so. The **Add** button adds everything ticked in Apps and Settings, and the
+  web page when its address is a web address, whichever part is showing, and its number says
+  how many that is ("Add 5").
 - **The network.** When a web page is added, or its address changes, Simpler Mac fetches the
   site's picture once: the page's own `apple-touch-icon` or `icon` link, else
   `/apple-touch-icon.png` or `/favicon.ico` on the site. It keeps it on disk and never fetches
@@ -179,7 +185,9 @@ none is, such as while the app waits for access.
   and dark, `-list`, `-sections`, `-sections-list`, `-empty`, and
   `settings-window-minimum-apps-menu-*`), `build/renders/apps-menu-panel-*.png` (grid, a
   highlight, list, filtered, nothing matches, empty, and `sections-*`), and
-  `build/renders/apps-menu-add-*.png` (the Add sheet's three parts). The renders use apps that
+  `build/renders/apps-menu-add-*.png` (the Add sheet's three parts, each with ticks in two
+  parts so the button's count shows, and `same-name`, made-up apps that share a name). The
+  renders use apps that
   come with macOS, web pages at `example.com`, which have no picture, and Google Chrome, for
   its long name, where it is installed. The Add sheet's renders get their lists from
   `AppsMenuSamples.sources`, never from this Mac.
@@ -193,8 +201,31 @@ none is, such as while the app waits for access.
   `allowsXAppleSystemPreferencesURLScheme`), and `Bundle.localizedInfoDictionary` gives the
   name System Settings shows, from `InfoPlist.loctable`. The plain `CFBundleDisplayName` is often
   the program's name ("PowerPreferences"), so `SettingsPageIndex` uses it last. To see what the
-  rules keep on this Mac without running the app, compile `Sources/SimplerMacCore/*.swift` with
-  a small `main.swift` that calls `SettingsPageIndex.page` on each extension (`xcrun swiftc`).
+  rules keep on this Mac without running the app, compile `Sources/SimplerMacCore/*.swift` and
+  `Sources/simpler-mac/SettingsPageConditionsReader.swift` (with its `import SimplerMacCore`
+  taken out) with a small `main.swift` that calls `SettingsPageIndex.page` on each extension
+  (`xcrun swiftc`). Compiling the Core of `origin/main` the same way gives the list before a
+  change, to compare.
+- Which pages System Settings shows, and under which name, is in the same place:
+  `SettingsExtensionAttributes.representations` lists forms of the page, each with a
+  `predicate` such as `powersource.battery == YES`, an optional `hidden`, and an optional
+  `sidebar-name`, a key in the extension's `Localizable.loctable` ("ENERGY_SAVER_PREF_TITLE" is
+  "Energy") or the name itself ("Login Password"). A form may name a preference to read
+  (`values_from_preferences`), as Game Controllers does with `com.apple.GameController`
+  `showGCPrefsPane`. `SettingsPageIndex.showing` takes the first form that holds.
+  `SettingsPageConditionsReader` checks the battery (`IOPSCopyPowerSourcesInfo`), a disc drive
+  (`IOCDBlockStorageDevice` and its kin in the I/O Registry), and the guest user. On macOS 27.2
+  the facts named are `powersource.battery`, `device.cddvd`, `device.mouse`, `device.trackpad`,
+  `device.touchID` and `user.isguest`; the mouse, trackpad and Touch ID are not checked, so those
+  pages stay as before. `LAContext.biometryType` says Touch ID on a Mac mini with no Touch ID
+  keyboard, so it does not answer `device.touchID`. Extensions marked
+  `providesAvailabilityCheck` (Family, Classroom) also ask their own code, which cannot be read
+  from disk. To list every page's attributes:
+  `for e in /System/Library/ExtensionKit/Extensions/*.appex; do plutil -extract EXAppExtensionAttributes.SettingsExtensionAttributes json -o - "$e/Contents/Info.plist"; done`.
+  System Settings' own sidebar order is in `/System/Applications/System Settings.app/Contents/Resources/Sidebar124.plist`.
+- The Add sheet's rules are in `SimplerMacCore`, tested in `AppsMenuAddSheetTests.swift`:
+  `AppsMenuAddPlan` for what the button adds and says, `AppsMenuAppLocations` for the folder
+  shown under rows that share a name, and `SettingsPageIndex.showing` for the pages.
 - The app list is read from the folders, not from Spotlight: three folders and their
   subfolders take well under a second, and it works on a Mac where Spotlight is off or still
   indexing. `/Applications/Safari.app` is a link into the system's own volume; the app is listed

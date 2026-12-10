@@ -28,21 +28,15 @@ struct AppsMenuAddSources {
 /// - **Web Page:** an address, a name, and the browser it opens in. The name fills in from the
 ///   address until the person types one.
 ///
-/// The lists are found when the sheet opens, not kept up to date in the background. With a
-/// thing to change, the sheet opens on that thing's part, a click picks one row in place of the
-/// thing, and the button reads "Change".
+/// The lists are found when the sheet opens, not kept up to date in the background. The Add
+/// button adds everything pending in all three parts, and its number counts it all
+/// (`AppsMenuAddPlan`). With a thing to change, the sheet opens on that thing's part, a click
+/// picks one row in place of the thing, and the button reads "Change".
+///
+/// Rows in Apps that share a name each show their folder under the name
+/// (`AppsMenuAppLocations`), so two copies of one app can be told apart.
 struct AppsMenuAddSheet: View {
-    enum Part: String, CaseIterable, Identifiable {
-        case apps, settings, webPage
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .apps: "Apps"
-            case .settings: "Settings"
-            case .webPage: "Web Page"
-            }
-        }
-    }
+    typealias Part = AppsMenuAddPlan.Part
 
     let library: AppsMenuLibrary
     /// The thing to change, or nil to add.
@@ -54,8 +48,8 @@ struct AppsMenuAddSheet: View {
     @State private var query: String
     @State private var apps: [IndexedApp]?
     @State private var settingsPages: [IndexedSettingsPage]?
-    /// The ticked rows: app paths and settings extension IDs.
-    @State private var ticked: Set<String>
+    /// The ticked rows in Apps and in Settings, and whether a thing is being changed.
+    @State private var plan: AppsMenuAddPlan
     @State private var address: String
     @State private var name: String
     @State private var browserID: String
@@ -66,8 +60,9 @@ struct AppsMenuAddSheet: View {
 
     init(
         library: AppsMenuLibrary, replacing: AppsMenuThing?, sources: AppsMenuAddSources,
-        part: Part? = nil, query: String = "", ticked: Set<String> = [], apps: [IndexedApp]? = nil,
-        settingsPages: [IndexedSettingsPage]? = nil, address: String? = nil, name: String? = nil,
+        part: Part? = nil, query: String = "", tickedApps: Set<String> = [], tickedSettingsPages: Set<String> = [],
+        apps: [IndexedApp]? = nil, settingsPages: [IndexedSettingsPage]? = nil, address: String? = nil,
+        name: String? = nil,
         dismiss: @escaping () -> Void
     ) {
         self.library = library
@@ -94,7 +89,8 @@ struct AppsMenuAddSheet: View {
         _query = State(initialValue: query)
         _apps = State(initialValue: apps)
         _settingsPages = State(initialValue: settingsPages)
-        _ticked = State(initialValue: ticked)
+        _plan = State(initialValue: AppsMenuAddPlan(
+            changing: replacing == nil ? nil : initialPart, tickedApps: tickedApps, tickedSettingsPages: tickedSettingsPages))
         _address = State(initialValue: address ?? page?.address ?? "")
         _name = State(initialValue: name ?? replacing.flatMap { page == nil ? nil : $0.name } ?? "")
         _browserID = State(initialValue: page?.browserBundleIdentifier ?? browsers.first?.bundleIdentifier ?? "")
@@ -135,6 +131,7 @@ struct AppsMenuAddSheet: View {
                 if part == .apps {
                     Button("Choose Another App…", action: chooseAnotherApp)
                         .buttonStyle(.link)
+                        .disabled(apps == nil)
                 }
                 Spacer()
                 Button("Cancel", role: .cancel, action: dismiss)
@@ -155,8 +152,9 @@ struct AppsMenuAddSheet: View {
 
     @ViewBuilder private var appsList: some View {
         if let apps {
+            let locations = AppsMenuAppLocations.labels(for: apps, home: NSHomeDirectory(), folderName: Self.folderName)
             pickList(
-                AppsMenuSheetSearch.matches(apps, query: query, name: \.name), id: \.path,
+                AppsMenuSheetSearch.matches(apps, query: query, name: \.name), part: .apps, id: \.path,
                 isInMenu: { app in
                     library.contents.containsApp(path: app.path, bundleIdentifier: app.bundleIdentifier)
                         && !isReplaced(app: app)
@@ -164,7 +162,7 @@ struct AppsMenuAddSheet: View {
                 icon: { app in
                     Image(nsImage: NSWorkspace.shared.icon(forFile: app.path)).resizable().interpolation(.high)
                 },
-                name: \.name)
+                name: \.name, detail: { locations[$0.path] })
         } else {
             loading
         }
@@ -173,39 +171,59 @@ struct AppsMenuAddSheet: View {
     @ViewBuilder private var settingsList: some View {
         if let settingsPages {
             pickList(
-                AppsMenuSheetSearch.matches(settingsPages, query: query, name: \.name), id: \.extensionID,
+                AppsMenuSheetSearch.matches(settingsPages, query: query, name: \.name), part: .settings,
+                id: \.extensionID,
                 isInMenu: { page in
                     library.contents.containsSettingsPage(page.extensionID) && !isReplaced(page: page)
                 },
                 icon: { page in
                     AppsMenuThingIcon(thing: AppsMenuThing(name: page.name, kind: .settingsPage(page.page)), size: 22, storage: .inMemory)
                 },
-                name: \.name)
+                name: \.name, detail: { _ in nil })
         } else {
             loading
         }
+    }
+
+    /// A folder's name as the Finder shows it, such as "Chrome Apps" for
+    /// "Chrome Apps.localized".
+    private static func folderName(_ path: String) -> String {
+        FileManager.default.fileExists(atPath: path)
+            ? FileManager.default.displayName(atPath: path) : AppsMenuAppLocations.defaultFolderName(path)
     }
 
     private var loading: some View {
         ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// A searchable list of rows to tick. A row in the menu already is grey and says so.
+    /// A searchable list of rows to tick. A row in the menu already is grey and says so. A row
+    /// with a detail, such as where an app lives, shows it in a quiet second line.
     private func pickList<Item: Identifiable, IconView: View>(
-        _ items: [Item], id: KeyPath<Item, String>, isInMenu: @escaping (Item) -> Bool,
-        @ViewBuilder icon: @escaping (Item) -> IconView, name: KeyPath<Item, String>
+        _ items: [Item], part: Part, id: KeyPath<Item, String>, isInMenu: @escaping (Item) -> Bool,
+        @ViewBuilder icon: @escaping (Item) -> IconView, name: KeyPath<Item, String>,
+        detail: @escaping (Item) -> String?
     ) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(items) { item in
                     let key = item[keyPath: id]
                     let inMenu = isInMenu(item)
-                    let isTicked = ticked.contains(key)
+                    let isTicked = plan.isTicked(key, in: part)
+                    let itemDetail = detail(item)
                     HStack(spacing: 10) {
                         icon(item).frame(width: 22, height: 22)
-                        Text(item[keyPath: name])
-                            .lineLimit(1)
-                            .foregroundStyle(inMenu ? .secondary : .primary)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(item[keyPath: name])
+                                .lineLimit(1)
+                                .foregroundStyle(inMenu ? .secondary : .primary)
+                            if let itemDetail {
+                                Text(itemDetail)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer(minLength: 12)
                         if inMenu {
                             Text("In the menu").foregroundStyle(.secondary)
@@ -216,13 +234,14 @@ struct AppsMenuAddSheet: View {
                         }
                     }
                     .padding(.horizontal, 8)
-                    .frame(height: 32)
+                    .padding(.vertical, itemDetail == nil ? 0 : 3)
+                    .frame(minHeight: 32)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(isTicked ? Color.accentColor.opacity(0.14) : .clear))
                     .opacity(inMenu ? 0.6 : 1)
                     .contentShape(Rectangle())
-                    .onTapGesture { if !inMenu { tick(key) } }
+                    .onTapGesture { if !inMenu { plan.tick(key, in: part) } }
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(isTicked ? [.isButton, .isSelected] : .isButton)
                 }
@@ -231,17 +250,6 @@ struct AppsMenuAddSheet: View {
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.12)))
-    }
-
-    private func tick(_ key: String) {
-        if isChanging {
-            // Changing a thing picks one row in its place.
-            ticked = ticked.contains(key) ? [] : [key]
-        } else if ticked.contains(key) {
-            ticked.remove(key)
-        } else {
-            ticked.insert(key)
-        }
     }
 
     /// The thing being changed is in the menu, but may be picked again.
@@ -314,42 +322,26 @@ struct AppsMenuAddSheet: View {
 
     // MARK: Adding
 
-    private var confirmTitle: String {
-        if isChanging { return "Change" }
-        switch part {
-        case .webPage: return "Add"
-        case .apps, .settings: return ticked.isEmpty ? "Add" : "Add \(ticked.count)"
-        }
+    /// The web page as typed, once its address is a web address and it has a browser.
+    private var webPageDraft: AppsMenuAddPlan.WebPageDraft? {
+        guard let url, let browser = browsers.first(where: { $0.bundleIdentifier == browserID }) ?? browsers.first
+        else { return nil }
+        return .init(address: url, name: name, browserBundleIdentifier: browser.bundleIdentifier, browserName: browser.name)
     }
 
-    private var canConfirm: Bool {
-        switch part {
-        case .webPage: url != nil && !browsers.isEmpty
-        case .apps, .settings: !ticked.isEmpty
-        }
+    /// Everything the button adds, from all three parts, or the one thing to change to.
+    private var pending: [AppsMenuAddPlan.NewThing] {
+        var plan = plan
+        plan.webPage = webPageDraft
+        return plan.newThings(apps: apps ?? [], settingsPages: settingsPages ?? [])
     }
+
+    private var confirmTitle: String { plan.buttonTitle(count: pending.count) }
+
+    private var canConfirm: Bool { !pending.isEmpty }
 
     private func confirm() {
-        var new: [AppsMenuThing] = []
-        switch part {
-        case .apps:
-            for app in (apps ?? []) where ticked.contains(app.path) {
-                new.append(AppsMenuThing(
-                    id: replacing?.id ?? UUID(), name: app.name,
-                    kind: .app(.init(path: app.path, bundleIdentifier: app.bundleIdentifier))))
-            }
-        case .settings:
-            for page in (settingsPages ?? []) where ticked.contains(page.extensionID) {
-                new.append(AppsMenuThing(id: replacing?.id ?? UUID(), name: page.menuName, kind: .settingsPage(page.page)))
-            }
-        case .webPage:
-            guard let url, let browser = browsers.first(where: { $0.bundleIdentifier == browserID }) ?? browsers.first else { return }
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            new.append(AppsMenuThing(
-                id: replacing?.id ?? UUID(), name: trimmed.isEmpty ? WebAddress.suggestedName(for: url) : trimmed,
-                kind: .webPage(.init(address: url.absoluteString, browserBundleIdentifier: browser.bundleIdentifier,
-                                     browserName: browser.name))))
-        }
+        let new = pending.map { AppsMenuThing(id: replacing?.id ?? UUID(), name: $0.name, kind: $0.kind) }
         if isChanging, let first = new.first {
             library.replace(first)
         } else {
@@ -359,8 +351,10 @@ struct AppsMenuAddSheet: View {
         dismiss()
     }
 
-    /// The standard open panel, for an app outside the application folders. Several can be
-    /// chosen; one already in the menu is not added twice. It closes this sheet when it adds.
+    /// The standard open panel, for an app outside the application folders. Changing a thing,
+    /// the chosen app takes its place at once, and the sheet closes. Adding, several can be
+    /// chosen, and each joins the list ticked, so the Add button counts it with the rest; one
+    /// already in the menu shows so, and is not ticked.
     private func chooseAnotherApp() {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(filePath: "/Applications", directoryHint: .isDirectory)
@@ -368,26 +362,31 @@ struct AppsMenuAddSheet: View {
         panel.allowsMultipleSelection = !isChanging
         panel.canChooseDirectories = false
         panel.treatsFilePackagesAsDirectories = false
-        panel.prompt = isChanging ? "Choose" : "Add"
+        panel.prompt = "Choose"
         panel.message = isChanging
             ? "Choose the app to put in place of “\(replacing!.name)”."
             : "Choose the apps to add to the Apps Menu."
         let handle: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
             let chosen = panel.urls.map { url in
-                AppsMenuThing(
-                    id: replacing?.id ?? UUID(), name: AppsMenuOpener.displayName(of: url),
-                    kind: .app(.init(path: url.path, bundleIdentifier: Bundle(url: url)?.bundleIdentifier)))
+                IndexedApp(name: AppsMenuOpener.displayName(of: url), path: url.path, bundleIdentifier: Bundle(url: url)?.bundleIdentifier)
             }
             if isChanging, let first = chosen.first {
-                library.replace(first)
-            } else {
-                library.add(chosen.filter { thing in
-                    guard case .app(let app) = thing.kind else { return false }
-                    return !library.contents.containsApp(path: app.path, bundleIdentifier: app.bundleIdentifier)
-                })
+                library.replace(AppsMenuThing(
+                    id: replacing?.id ?? UUID(), name: first.name,
+                    kind: .app(.init(path: first.path, bundleIdentifier: first.bundleIdentifier))))
+                dismiss()
+                return
             }
-            dismiss()
+            var list = apps ?? []
+            for app in chosen {
+                if !list.contains(where: { $0.path == app.path }) { list.append(app) }
+                if !library.contents.containsApp(path: app.path, bundleIdentifier: app.bundleIdentifier) {
+                    plan.select(app.path, in: .apps)
+                }
+            }
+            apps = list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            query = ""
         }
         if let window = NSApp.keyWindow {
             panel.beginSheetModal(for: window, completionHandler: handle)
@@ -443,11 +442,19 @@ enum AppsMenuIndexing {
         await Task.detached(priority: .userInitiated) {
             let folder = URL(filePath: SettingsPageIndex.folder, directoryHint: .isDirectory)
             let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            let conditions = SettingsPageConditionsReader.current()
             var found: [IndexedSettingsPage] = []
             for entry in entries where entry.pathExtension == "appex" {
                 guard let bundle = Bundle(url: entry), let info = bundle.infoDictionary else { continue }
                 let localized = bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String
-                if let page = SettingsPageIndex.page(info: info, localizedName: localized) {
+                // A form's name, such as "Energy", is in the extension's Localizable table.
+                let missing = "\u{0}missing"
+                let localize: (String) -> String? = { key in
+                    let words = bundle.localizedString(forKey: key, value: missing, table: nil)
+                    return words == missing ? nil : words
+                }
+                if let page = SettingsPageIndex.page(
+                    info: info, localizedName: localized, localize: localize, conditions: conditions) {
                     found.append(page)
                 }
             }

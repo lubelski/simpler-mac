@@ -50,6 +50,70 @@ public enum AppsMenuAppIndex {
     }
 }
 
+/// Where an app lives, for the rows in the Add sheet that share a name, such as two copies of
+/// one app, or an app and a web app of the same name. Each of those rows shows a short form of
+/// its folder under the name; a row whose name is its own shows nothing more.
+public enum AppsMenuAppLocations {
+    /// The words for each app, by path, that shares its name with another in the list, ignoring
+    /// case. Each is the name of the app's folder ("Applications", "Chrome Apps"); where two of
+    /// one name are in folders of one name, those two get the folders above as well, with the
+    /// person's home folder as "Home" ("Home › Applications").
+    ///
+    /// `folderName` gives a folder's name as the Finder shows it, from its path. By default it
+    /// is the last part without `.localized`.
+    public static func labels(
+        for apps: [IndexedApp], home: String, folderName: (String) -> String = defaultFolderName
+    ) -> [String: String] {
+        let groups = Dictionary(grouping: apps) { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        var labels: [String: String] = [:]
+        for group in groups.values where group.count > 1 {
+            let folders = group.map { ($0.path as NSString).deletingLastPathComponent }
+            let short = folders.map { folderName($0) }
+            for (index, app) in group.enumerated() {
+                let clashes = short.indices.contains { $0 != index && short[$0] == short[index] }
+                labels[app.path] = clashes ? longForm(of: folders[index], home: home, folderName: folderName) : short[index]
+            }
+            // Two whose long forms still clash, as two folders with and without `.localized`,
+            // show the folder's path.
+            let chosen = group.map { labels[$0.path] }
+            for (index, app) in group.enumerated()
+            where chosen.indices.contains(where: { $0 != index && chosen[$0] == chosen[index] }) {
+                labels[app.path] = abbreviated(folders[index], home: home)
+            }
+        }
+        return labels
+    }
+
+    /// A folder's last part, without `.localized`, which the Finder hides.
+    public static func defaultFolderName(_ path: String) -> String {
+        let last = (path as NSString).lastPathComponent
+        return last.hasSuffix(".localized") ? String(last.dropLast(".localized".count)) : last
+    }
+
+    /// Every folder from the top, or from the home folder as "Home", joined by " › ".
+    static func longForm(of folder: String, home: String, folderName: (String) -> String) -> String {
+        let homePath = (home as NSString).standardizingPath
+        var parts: [String] = []
+        var path = (folder as NSString).standardizingPath
+        while path != "/" && !path.isEmpty {
+            if path == homePath {
+                parts.append("Home")
+                break
+            }
+            parts.append(folderName(path))
+            path = (path as NSString).deletingLastPathComponent
+        }
+        return parts.reversed().joined(separator: " › ")
+    }
+
+    static func abbreviated(_ folder: String, home: String) -> String {
+        let homePath = (home as NSString).standardizingPath
+        if folder == homePath { return "~" }
+        if folder.hasPrefix(homePath + "/") { return "~" + folder.dropFirst(homePath.count) }
+        return folder
+    }
+}
+
 /// A page of System Settings found on the Mac.
 public struct IndexedSettingsPage: Equatable, Hashable, Sendable, Identifiable {
     public let extensionID: String
@@ -63,8 +127,66 @@ public struct IndexedSettingsPage: Equatable, Hashable, Sendable, Identifiable {
 
     public var page: SettingsPage { SettingsPage(extensionID: extensionID) }
 
-    /// The name the thing gets in the menu: a known page's short name, else the page's name.
-    public var menuName: String { page.known?.menuName ?? name }
+    /// The name the thing gets in the menu: the page's name, or a known page's shorter name
+    /// where it would not fit under an icon ("Printers"). A page that goes by another name on
+    /// this Mac, such as "Energy" for the Battery page on a Mac without a battery, keeps it.
+    public var menuName: String {
+        // System Settings writes "Wi‑Fi" with a hyphen that does not break; the table's plain
+        // one is what a search types.
+        guard let known = page.known, known.name == name.replacingOccurrences(of: "\u{2011}", with: "-") else { return name }
+        return known.menuName
+    }
+}
+
+/// What a Mac is like, as far as which pages System Settings shows and what it calls them.
+///
+/// Some extensions list several forms of their page, each with a condition, such as
+/// `powersource.battery == YES` for "Battery" and `!= YES` for "Energy", or a form marked
+/// hidden for a Mac without a CD or DVD drive. A condition names a fact about the Mac, or a
+/// preference the extension names beside it. The app finds the facts it can check
+/// (`SettingsPageConditions.Fact`); a fact it cannot check is nil, and leaves the page as
+/// System Settings would show it by default.
+public struct SettingsPageConditions: Sendable {
+    /// The facts the extensions on macOS 27.2 name in their conditions.
+    public enum Fact {
+        /// The Mac has a battery: "Battery" when it does, "Energy" when it does not.
+        public static let battery = "powersource.battery"
+        /// The Mac has a CD or DVD drive: "CDs & DVDs" shows only then.
+        public static let opticalDrive = "device.cddvd"
+        /// The Mac has Touch ID: "Touch ID & Password" when it does, "Login Password" when not.
+        /// Not checked; see the README.
+        public static let touchID = "device.touchID"
+        /// The person is the guest user: no "Touch ID & Password" then.
+        public static let guest = "user.isguest"
+        /// A mouse is connected: "Mouse" shows only then. Not checked; see the README.
+        public static let mouse = "device.mouse"
+        /// A trackpad is connected: "Trackpad" shows only then. Not checked; see the README.
+        public static let trackpad = "device.trackpad"
+    }
+
+    /// The facts known, by name. A fact missing here is not known.
+    public var facts: [String: Bool]
+    /// Reads a preference that a condition names, or nil when it is not set.
+    public var preference: @Sendable (_ domain: String, _ key: String) -> Bool?
+
+    public init(facts: [String: Bool], preference: @escaping @Sendable (_ domain: String, _ key: String) -> Bool?) {
+        self.facts = facts
+        self.preference = preference
+    }
+
+    /// No fact known and no preference set: a page that depends on a fact is kept under its
+    /// usual name, and one that depends on a preference is shown as if it were unset.
+    public static let unknown = SettingsPageConditions(facts: [:], preference: { _, _ in nil })
+}
+
+/// Whether System Settings shows an extension's page on this Mac, and under which name.
+public enum SettingsPageShowing: Equatable, Sendable {
+    /// Shown, under the given name key (`sidebar-name`), or under its usual name for nil.
+    case shown(nameKey: String?)
+    /// Not shown on this Mac, so its address does nothing.
+    case hidden
+    /// It depends on a fact that is not known, so it is kept, under its usual name.
+    case unsettled
 }
 
 /// The pages of System Settings the Add sheet lists: every System Settings extension on the Mac
@@ -101,9 +223,15 @@ public enum SettingsPageIndex {
     ]
 
     /// The page an extension's Info.plist describes, or nil for one that is not a page of
-    /// System Settings, does not open from the address, is left out, or has no name.
-    /// `localizedName` is the extension's display name in the person's language, if it has one.
-    public static func page(info: [String: Any], localizedName: String?) -> IndexedSettingsPage? {
+    /// System Settings, does not open from the address, is left out, is hidden on this Mac, or
+    /// has no name. `localizedName` is the extension's display name in the person's language,
+    /// if it has one. `localize` turns a form's name key, such as `ENERGY_SAVER_PREF_TITLE`,
+    /// into the words System Settings shows, from the extension's `Localizable` table, or nil
+    /// where the table has none. `conditions` is what the Mac is like (see `showing`).
+    public static func page(
+        info: [String: Any], localizedName: String?, localize: (String) -> String? = { _ in nil },
+        conditions: SettingsPageConditions = .unknown
+    ) -> IndexedSettingsPage? {
         guard let id = info["CFBundleIdentifier"] as? String,
               let attributes = info["EXAppExtensionAttributes"] as? [String: Any],
               attributes["EXExtensionPointIdentifier"] as? String == extensionPoint,
@@ -111,13 +239,82 @@ public enum SettingsPageIndex {
               (settings["allowsXAppleSystemPreferencesURLScheme"] as? Bool) == true,
               leftOut[id] == nil
         else { return nil }
-        // The system's own name first, then the tables, then the Info.plist's display name,
-        // which is sometimes the program's name ("PowerPreferences") rather than the page's.
+        // The name of the form this Mac shows first, as "Energy" on a Mac without a battery.
+        var formName: String?
+        switch showing(settings: settings, conditions: conditions) {
+        case .hidden: return nil
+        case .unsettled: break
+        case .shown(let key):
+            // A key with no words in the table is the name itself ("Login Password"), unless
+            // it is a key in capitals ("BATTERY_PREF_TITLE"), which is no name for people.
+            formName = key.flatMap { key in localize(key) ?? (key.contains("_") && !key.contains(where: \.isLowercase) ? nil : key) }
+        }
+        // Then the system's own name, the tables, and the Info.plist's display name, which is
+        // sometimes the program's name ("PowerPreferences") rather than the page's.
         let display = (info["CFBundleDisplayName"] as? String).flatMap { looksInternal($0) ? nil : $0 }
-        let candidates: [String?] = [localizedName, SettingsPage(extensionID: id).known?.name, fallbackNames[id], display]
+        let candidates: [String?] = [
+            formName, localizedName, SettingsPage(extensionID: id).known?.name, fallbackNames[id], display,
+        ]
         for candidate in candidates {
             guard let name = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { continue }
             return IndexedSettingsPage(extensionID: id, name: name)
+        }
+        return nil
+    }
+
+    /// Whether System Settings shows a page on this Mac, and its form's name key, from the
+    /// extension's `SettingsExtensionAttributes`.
+    ///
+    /// An extension with `representations` lists the forms of its page in order, each with a
+    /// condition (`predicate`), and System Settings shows the first whose condition holds,
+    /// unless that one is marked `hidden`. A condition is one fact compared with YES or NO,
+    /// such as `device.cddvd == YES`; a fact named in the form's `values_from_preferences` is
+    /// read from that preference, and an unset one is NO. When no form's condition holds, the
+    /// page is hidden. When a condition names a fact that is not known, or is written in a way
+    /// this does not read, the page is unsettled, and kept as it was before these were read.
+    public static func showing(settings: [String: Any], conditions: SettingsPageConditions) -> SettingsPageShowing {
+        guard let forms = settings["representations"] as? [[String: Any]], !forms.isEmpty else {
+            return .shown(nameKey: nil)
+        }
+        for form in forms {
+            let holds: Bool?
+            if let predicate = form["predicate"] as? String {
+                let preferences = (form["values_from_preferences"] as? [[String: Any]] ?? []).compactMap { entry -> (String, String)? in
+                    guard let domain = entry["domain"] as? String, let key = entry["key"] as? String else { return nil }
+                    return (domain, key)
+                }
+                holds = evaluate(predicate) { fact in
+                    if let (domain, key) = preferences.first(where: { $0.1 == fact }) {
+                        return conditions.preference(domain, key) ?? false
+                    }
+                    return conditions.facts[fact]
+                }
+            } else {
+                holds = true
+            }
+            guard let holds else { return .unsettled }
+            guard holds else { continue }
+            if (form["hidden"] as? Bool) == true { return .hidden }
+            return .shown(nameKey: form["sidebar-name"] as? String)
+        }
+        return .hidden
+    }
+
+    /// Whether a condition such as `device.cddvd == YES` holds, or nil when it names a fact
+    /// that is not known or is not one fact compared with YES or NO.
+    static func evaluate(_ predicate: String, fact: (String) -> Bool?) -> Bool? {
+        for (symbol, equal) in [("!=", false), ("==", true)] {
+            let sides = predicate.components(separatedBy: symbol)
+            guard sides.count == 2 else { continue }
+            let name = sides[0].trimmingCharacters(in: .whitespaces)
+            let expected: Bool
+            switch sides[1].trimmingCharacters(in: .whitespaces).uppercased() {
+            case "YES", "TRUE", "1": expected = true
+            case "NO", "FALSE", "0": expected = false
+            default: return nil
+            }
+            guard !name.isEmpty, !name.contains(where: \.isWhitespace), let value = fact(name) else { return nil }
+            return (value == expected) == equal
         }
         return nil
     }
