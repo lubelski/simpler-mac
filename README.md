@@ -97,14 +97,32 @@ Settings.
   and the browser it opens in, which may differ from the default browser. Its icon is the
   site's picture on a white tile, with a small badge of the browser at the lower right, or the
   name's first letter on a plain tile when the site has no usable picture. A page of System
-  Settings comes from a short fixed list (Wi-Fi, Bluetooth, Network, Sound, Displays,
-  Wallpaper, Appearance, Notifications, Printers & Scanners, Keyboard, Mouse, Trackpad,
-  Battery, Date & Time, Software Update), with the System Settings icon and a small badge.
+  Settings is any page the Mac has, with the System Settings icon and a small badge.
+- **Sections.** A thing may sit in one labeled section, or in none. The panel and the Settings
+  page show each section's name as a small grey heading over its things: first the things in
+  no section, under no heading, then each section in the order it was made. A menu with no
+  sections looks as it did before. Headings cannot be clicked, and the arrow keys pass over
+  them. A search shows its matches as one run, without headings. Sections are made, renamed
+  and removed from right-click menus in Settings. A section lasts while a thing is in it, and
+  removing one keeps its things.
+- **Adding.** One **Add…** button in Settings opens "Add to the Apps Menu", with three parts.
+  **Apps** lists every app in `/Applications`, `/System/Applications` and `~/Applications`,
+  and one level of folders in them such as Utilities, found when the sheet opens by reading
+  those folders. Several can be ticked at once, and **Choose Another App…** opens the open
+  panel for an app somewhere else. **Settings** lists every page of System Settings the Mac
+  has, read from the System Settings extensions in `/System/Library/ExtensionKit/Extensions`
+  that say they open from an `x-apple.systempreferences:` address, by the names System
+  Settings shows. A few are left out: the ones for schools, for managed Macs, and two that
+  are not pages of their own. **Web Page** takes an address, a name and the browser; the name
+  fills in from the address, with the page's title when it comes back within a few seconds,
+  until a name is typed. Each list has its own search, and things already in the menu are
+  grey and say so.
 - **The network.** When a web page is added, or its address changes, Simpler Mac fetches the
   site's picture once: the page's own `apple-touch-icon` or `icon` link, else
   `/apple-touch-icon.png` or `/favicon.ico` on the site. It keeps it on disk and never fetches
-  it again for that page. This is the only time Simpler Mac goes to a web site. The panel never
-  fetches anything.
+  it again for that page. While a web page's address is typed in the Add sheet, it also reads
+  the start of the page for its title, to fill in the name. Those are the only times Simpler
+  Mac goes to a web site. The panel never fetches anything.
 
 ## What it needs
 
@@ -158,10 +176,29 @@ none is, such as while the app waits for access.
   `Sources/apps-menu/main.swift`; the switch's system side and the Settings page are in
   `Sources/simpler-mac/AppsMenu*.swift`.
 - The Apps Menu renders to `build/renders/settings-simplification-apps-menu-*.png` (grid light
-  and dark, `-list`, `-empty`, and `settings-window-minimum-apps-menu-*`) and
-  `build/renders/apps-menu-panel-*.png` (grid, a highlight, list, filtered, nothing matches,
-  empty). The renders use apps that come with macOS, web pages at `example.com`, which have no
-  picture, and Google Chrome, for its long name, where it is installed.
+  and dark, `-list`, `-sections`, `-sections-list`, `-empty`, and
+  `settings-window-minimum-apps-menu-*`), `build/renders/apps-menu-panel-*.png` (grid, a
+  highlight, list, filtered, nothing matches, empty, and `sections-*`), and
+  `build/renders/apps-menu-add-*.png` (the Add sheet's three parts). The renders use apps that
+  come with macOS, web pages at `example.com`, which have no picture, and Google Chrome, for
+  its long name, where it is installed. The Add sheet's renders get their lists from
+  `AppsMenuSamples.sources`, never from this Mac.
+- The menu's file (`AppsMenuContents`) keeps `sections`, the names in the order they were made,
+  and each thing's `section`. Change the things only through `AppsMenuContents`' own methods
+  (`add`, `move`, `renameSection` and the rest), which drop a section left empty. A known
+  settings page is written by its short name (`"wifi"`), as 0.8.0 wrote it, so that copy still
+  reads it; any other by its extension's bundle ID.
+- A System Settings extension's `Info.plist` says whether its page opens from the address
+  (`EXAppExtensionAttributes`, `SettingsExtensionAttributes`,
+  `allowsXAppleSystemPreferencesURLScheme`), and `Bundle.localizedInfoDictionary` gives the
+  name System Settings shows, from `InfoPlist.loctable`. The plain `CFBundleDisplayName` is often
+  the program's name ("PowerPreferences"), so `SettingsPageIndex` uses it last. To see what the
+  rules keep on this Mac without running the app, compile `Sources/SimplerMacCore/*.swift` with
+  a small `main.swift` that calls `SettingsPageIndex.page` on each extension (`xcrun swiftc`).
+- The app list is read from the folders, not from Spotlight: three folders and their
+  subfolders take well under a second, and it works on a Mac where Spotlight is off or still
+  indexing. `/Applications/Safari.app` is a link into the system's own volume; the app is listed
+  at that path.
 - The panel's keys are handled by a local key monitor in the Apps Menu app, before the search
   field sees them (`AppsMenuPanelModel.handleKeyDown`, rules in `AppsMenuPanelKey` and
   `AppsMenuHighlight`). A key left only to the field's delegate (`doCommandBy`) did not reach it
@@ -260,10 +297,12 @@ still fits, and it remembers its size. Its sidebar has three headings:
   own words, such as "Dock" over "Locked" or "Not changed", or "Waiting for permission" while
   it waits for access. A simplification's page has its name, sentence and switch at the top,
   then its explanation and picture. The Apps Menu's page has, in place of those, its things:
-  whether the panel shows a grid or a list, the things in an area of fixed height with a "…"
-  menu for the page's own view, and one split button, **Add App…**, with **Add Web Page…** and
-  **Add Settings Page…** under its arrow. A right-click on a thing opens, changes or removes it,
-  and the Delete key removes the selected one. Things stay in the order they were added.
+  whether the panel shows a grid or a list, the things under their sections' headings in an
+  area of fixed height with a "…" menu for the page's own view, and one **Add…** button. A
+  right-click on a thing opens it, changes it, moves it to a section ("Move to Section", with
+  "New Section…"), or removes it, and the Delete key removes the selected one. A right-click
+  on a heading renames or removes the section. Things stay in the order they were added, and
+  sections in the order they were made.
 - **Other**: Debugging, which is always last.
 
 The headings depart from the other Mac apps in this family, whose Settings sidebar is one
