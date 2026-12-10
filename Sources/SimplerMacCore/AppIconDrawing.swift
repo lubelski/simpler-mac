@@ -143,10 +143,15 @@ public enum AppIconDrawing {
 
     /// The Icon Composer file's `icon.json` for a design.
     public static func iconJSON(for design: Design) -> String {
+        iconJSON(gradient: design.gradient, layers: design.layers)
+    }
+
+    /// The Icon Composer file's `icon.json` for a background gradient and layers, front first.
+    public static func iconJSON(gradient: (top: [CGFloat], bottom: [CGFloat]), layers: [Layer]) -> String {
         func color(_ c: [CGFloat]) -> String {
             "srgb:" + (c + [1]).map { String(format: "%.5f", Double($0)) }.joined(separator: ",")
         }
-        let layers = design.layers.map {
+        let layers = layers.map {
             """
                     {
                       "image-name" : "\($0.name).png",
@@ -158,8 +163,8 @@ public enum AppIconDrawing {
         {
           "fill" : {
             "linear-gradient" : [
-              "\(color(design.gradient.top))",
-              "\(color(design.gradient.bottom))"
+              "\(color(gradient.top))",
+              "\(color(gradient.bottom))"
             ]
           },
           "groups" : [
@@ -186,4 +191,36 @@ public enum AppIconDrawing {
 
         """
     }
+}
+
+/// The Apps Menu's icon, the one the Dock shows beside the Finder: a grid of four squares on a
+/// dark tile, the same mark as the simplification's symbol in Settings. Drawn like the app's
+/// own icon: `scripts/render-icon.sh` writes it to `Resources/AppsMenuIcon.icon`, and
+/// `scripts/bundle.sh` compiles it into the Apps Menu app.
+public enum AppsMenuIconDrawing {
+    /// A dark graphite, as drawn in the design, so the white squares read at Dock size.
+    public static let gradient: (top: [CGFloat], bottom: [CGFloat]) = ([0.31, 0.33, 0.37], [0.11, 0.12, 0.14])
+
+    public static let layers: [AppIconDrawing.Layer] = [AppIconDrawing.Layer(name: "squares", draw: squares)]
+
+    /// Four rounded squares, 2 by 2, centered on the canvas.
+    public static let square: CGFloat = 236
+    public static let gap: CGFloat = 76
+
+    @Sendable static func squares(_ context: CGContext) {
+        let total = square * 2 + gap
+        let origin = (AppIconDrawing.canvas - total) / 2
+        context.setFillColor(AppIconDrawing.white)
+        for row in 0..<2 {
+            for column in 0..<2 {
+                let rect = CGRect(
+                    x: origin + CGFloat(column) * (square + gap), y: origin + CGFloat(row) * (square + gap),
+                    width: square, height: square)
+                context.addPath(CGPath(roundedRect: rect, cornerWidth: 58, cornerHeight: 58, transform: nil))
+            }
+        }
+        context.fillPath()
+    }
+
+    public static var iconJSON: String { AppIconDrawing.iconJSON(gradient: gradient, layers: layers) }
 }

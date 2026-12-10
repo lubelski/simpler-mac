@@ -51,4 +51,25 @@ import Testing
         let images = try FileManager.default.contentsOfDirectory(atPath: icon.appendingPathComponent("Assets").path)
         #expect(Set(images) == Set(AppIconDrawing.shipped.layers.map { "\($0.name).png" }))
     }
+
+    @Test func theAppsMenuIconDrawsInsideTheSafeArea() throws {
+        let safe = CGRect(x: 0, y: 0, width: AppIconDrawing.canvas, height: AppIconDrawing.canvas).insetBy(dx: 160, dy: 160)
+        for layer in AppsMenuIconDrawing.layers {
+            let image = try #require(AppIconDrawing.image(of: layer))
+            let ink = try #require(inkBounds(of: image))
+            #expect(safe.contains(ink), "\(layer.name) draws at \(ink)")
+        }
+    }
+
+    /// The Apps Menu's Icon Composer file in the repo matches its drawing, so a change to the
+    /// drawing without running scripts/render-icon.sh fails here.
+    @Test func theAppsMenuIconInTheRepoMatchesItsDrawing() throws {
+        let icon = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/AppsMenuIcon.icon")
+        let json = try String(contentsOf: icon.appendingPathComponent("icon.json"), encoding: .utf8)
+        #expect(json == AppsMenuIconDrawing.iconJSON)
+        let images = try FileManager.default.contentsOfDirectory(atPath: icon.appendingPathComponent("Assets").path)
+        #expect(Set(images) == Set(AppsMenuIconDrawing.layers.map { "\($0.name).png" }))
+    }
 }

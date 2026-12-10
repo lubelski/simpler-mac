@@ -2,6 +2,7 @@
 // through scripts/render-icon.sh, which compiles this with that drawing.
 //
 //   render-icon <path/to/AppIcon.icon> [design number]
+//   render-icon --apps-menu <path/to/AppsMenuIcon.icon>   # the Apps Menu's icon
 //   render-icon --sheet <folder>    # the contact sheet, from design-<n>-256.png and -32.png there
 import CoreGraphics
 import CoreText
@@ -69,9 +70,28 @@ func contactSheet(folder: URL) {
     print("Drew \(output.path)")
 }
 
+/// Writes an Icon Composer file: its icon.json and one image per layer.
+func writeIcon(at icon: URL, json: String, layers: [AppIconDrawing.Layer]) throws {
+    let assets = icon.appendingPathComponent("Assets")
+    // Start the assets over, so no image from another design is left behind.
+    try? FileManager.default.removeItem(at: assets)
+    try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+    for layer in layers {
+        guard let image = AppIconDrawing.image(of: layer) else { fail("couldn't draw \(layer.name)") }
+        write(image, to: assets.appendingPathComponent("\(layer.name).png"))
+    }
+    try json.write(to: icon.appendingPathComponent("icon.json"), atomically: true, encoding: .utf8)
+}
+
 let arguments = CommandLine.arguments
 if arguments.count == 3, arguments[1] == "--sheet" {
     contactSheet(folder: URL(fileURLWithPath: arguments[2]))
+    exit(0)
+}
+if arguments.count == 3, arguments[1] == "--apps-menu" {
+    let icon = URL(fileURLWithPath: arguments[2])
+    try writeIcon(at: icon, json: AppsMenuIconDrawing.iconJSON, layers: AppsMenuIconDrawing.layers)
+    print("Drew the Apps Menu's icon into \(icon.path)")
     exit(0)
 }
 guard arguments.count >= 2 else { fail("usage: render-icon <AppIcon.icon> [design number]") }
@@ -85,15 +105,5 @@ if arguments.count >= 3 {
 }
 
 let icon = URL(fileURLWithPath: arguments[1])
-let assets = icon.appendingPathComponent("Assets")
-let files = FileManager.default
-// Start the assets over, so no image from another design is left behind.
-try? files.removeItem(at: assets)
-try files.createDirectory(at: assets, withIntermediateDirectories: true)
-for layer in design.layers {
-    guard let image = AppIconDrawing.image(of: layer) else { fail("couldn't draw \(layer.name)") }
-    write(image, to: assets.appendingPathComponent("\(layer.name).png"))
-}
-try AppIconDrawing.iconJSON(for: design).write(
-    to: icon.appendingPathComponent("icon.json"), atomically: true, encoding: .utf8)
+try writeIcon(at: icon, json: AppIconDrawing.iconJSON(for: design), layers: design.layers)
 print("Drew design \(design.rawValue), \(design.title), into \(icon.path)")
