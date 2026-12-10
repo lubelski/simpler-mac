@@ -12,8 +12,8 @@ import SwiftUI
 ///   removes it too.
 /// - "+" makes a new section, last, and starts renaming it. "−" or the Delete key removes the
 ///   selected one. Removing a section moves its things to Unfiled; it never removes a thing.
-/// - "Unfiled" sits at the bottom, greyed, while it holds something, so the list shows the
-///   true order. It cannot be dragged, renamed or removed.
+/// - "Unfiled" sits at the bottom, greyed, while there are sections and it holds something, so
+///   the list shows the true order. It cannot be dragged, renamed or removed.
 /// - Every change applies as it is made, and the one button is Done.
 struct AppsMenuEditSectionsSheet: View {
     let library: AppsMenuLibrary
@@ -111,7 +111,8 @@ struct AppsMenuEditSectionsSheet: View {
                 commitRename()
                 library.moveSections(fromOffsets: offsets, toOffset: destination)
             }
-            if unfiledCount > 0 {
+            // Unfiled shows as it does on the page: only once there are sections.
+            if !sections.isEmpty && unfiledCount > 0 {
                 HStack {
                     Text(AppsMenuSections.unfiledTitle)
                     Spacer()
@@ -132,7 +133,7 @@ struct AppsMenuEditSectionsSheet: View {
             return .handled
         }
         .overlay {
-            if sections.isEmpty && unfiledCount == 0 {
+            if sections.isEmpty {
                 Text("No sections yet. Click + to add one.")
                     .foregroundStyle(.secondary)
             }
