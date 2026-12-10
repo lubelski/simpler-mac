@@ -26,6 +26,8 @@ extension PreferenceChangeSpec {
                 switch off. If you change it yourself in System Settings, this switch turns off \
                 and leaves your choice.
                 """,
+            stateWhileOn: "Windows stay put",
+            stateWhileOff: "Not changed",
             picture: .windowsStayOnDesktopClick,
             needsAccessibility: false,
             isOnByDefault: false),
@@ -50,6 +52,8 @@ extension PreferenceChangeSpec {
                 Stage Manager back off within a second, however it was turned on. To use Stage \
                 Manager, turn this switch off.
                 """,
+            stateWhileOn: "Kept off",
+            stateWhileOff: "Not changed",
             needsAccessibility: false,
             isOnByDefault: false),
         changes: [(PreferenceKey(windowManager, "GloballyEnabled"), .bool(false))],
@@ -75,6 +79,8 @@ extension PreferenceChangeSpec {
                 Dock disappears for a moment when you turn this on or off. To change the Dock, \
                 turn this switch off.
                 """,
+            stateWhileOn: "Locked",
+            stateWhileOff: "Not changed",
             needsAccessibility: false,
             isOnByDefault: false),
         changes: [
@@ -104,6 +110,8 @@ extension PreferenceChangeSpec {
                 a corner yourself in System Settings, this switch turns off and leaves your \
                 choice.
                 """,
+            stateWhileOn: "Turned off",
+            stateWhileOff: "Not changed",
             picture: .cornersDoNothing,
             needsAccessibility: false,
             isOnByDefault: false),
@@ -140,6 +148,8 @@ extension PreferenceChangeSpec {
                 bring “Ask Siri” back. The Apple menu, at the top left of the screen, should \
                 look the same as before. If items are missing from it, turn this switch off.
                 """,
+            stateWhileOn: "Hidden",
+            stateWhileOff: "Not changed",
             needsAccessibility: false,
             isOnByDefault: false),
         changes: [(PreferenceKey(PreferenceKey.globalDomain, "NSAppleMenuAllowedItems"), .array(allAppleMenuItems))],

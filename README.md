@@ -7,8 +7,10 @@ to stay put. Each change it makes is a **simplification**: one switch, one plain
 that says what it does, and a short explanation in Settings of what used to happen, what
 happens now, and how to get the old behavior back, with a picture where one helps. Each
 simplification has its own starting point: Block full screen starts on, and one that changes
-a macOS setting starts off until you turn it on. You can turn any of them on or off from the
-menu bar or from its own page in Settings.
+a macOS setting starts off until you turn it on. You turn each one on or off on its own page in
+Settings. They are meant to be set once and left alone, so the menu bar panel has no switches:
+it says in one line how many are on, such as "4 simplifications are on.", and how many more
+wait for permission, and has Settings…, Check for Updates… and Quit.
 
 The first simplification is **Block full screen**: it stops windows from filling the whole
 screen by accident. macOS has no setting for that, so it works in three layers:
@@ -61,7 +63,7 @@ off is the point of that switch. None of the five needs Accessibility access.
   Settings closes, and when access is given shows a check mark, closes, and brings Settings
   back showing the green status. The app asks only from that button, never at launch. Until
   then each simplification that needs it, which today is Block full screen, shows as waiting,
-  and **Show Me How…**, in the menu bar panel and on that simplification's page in Settings,
+  and **Show Me How…**, in the menu bar panel's permission callout and on that simplification's page in Settings,
   opens System Access and starts the helper. The other five need no access.
 
 The menu bar item is the app icon's switch. It shows on (knob at the right, like the icon)
@@ -80,11 +82,17 @@ none is, such as while the app waits for access.
   it from the shared cache. Calls show as stub addresses. A small program that loads AppKit
   and reads the `adrp`/`add` pair at a stub (plus AppKit's slide) gets the selector's name.
 - Each simplification's Settings page renders to
-  `build/renders/settings-simplification-<id>-{light,dark}.png`, and the menu bar panel to
-  `panel-*.png`. `scripts/render-previews.sh` rebuilds the bundle first, so it takes a minute.
-- A sidebar icon taller than the others, such as `contextualmenu.and.cursorarrow`, pushes
-  its row's title below the on or off word. Check the sidebar in the renders after picking
-  a symbol.
+  `build/renders/settings-simplification-<id>-{light,dark}.png`, with a mix of switches so
+  the sidebar shows both state lines, and the menu bar panel to `panel-*.png`, one per form
+  of its status line. `scripts/render-previews.sh` rebuilds the bundle first, so it takes a
+  minute.
+- The sidebar uses the system's own label style, which sets the icon beside the first line
+  of a two-line row, at the sidebar icon size chosen in System Settings. A custom
+  `LabelStyle` that centers the icon loses that size and misaligns the text column, so it
+  was tried and dropped. Check the sidebar in the renders after picking a symbol.
+- The words the panel and the sidebar show live in `SimplerMacCore`, tested:
+  `PanelStatusLine` for the panel's line, and `SimplificationInfo.stateText(for:)` for each
+  sidebar row's second line.
 - The setting simplifications' tests are all in `Tests/SimplerMacCoreTests/PreferenceChangerTests.swift`,
   with an in-memory `FakePreferenceStore`.
 
@@ -136,7 +144,9 @@ tests against a preference store in memory. A value can be a Boolean, number, st
 an array of those, and `PreferenceKey.globalDomain` names the global domain (`defaults -g`). Its `SimplificationInfo` gives its name,
 the short name and SF Symbol its Settings page is listed under, its sentence, explanation,
 optional picture (a case of `SimplificationPicture`, drawn in `SimplificationPictureView`),
-and whether it starts on. Its Settings page and sidebar item come from that, with no other
+the few words the Settings sidebar shows under its short name while it is on and while it is
+off (`stateWhileOn`, `stateWhileOff`, such as "Locked" and "Not changed"), and whether it
+starts on. Its Settings page and sidebar item come from that, with no other
 change.
 
 Switches are saved under `TweakEnabled.<id>`. "Tweak" was the app's earlier word for a
@@ -149,9 +159,11 @@ The Settings window can be resized, down to a smallest size at which every page 
 still fits, and it remembers its size. Its sidebar has three headings:
 
 - **General**: General, and System Access.
-- **Simplifications**: one page for each simplification, in `SimplificationRegistry`'s order,
-  each with its short name, its icon, and whether it is on. A simplification's page has its
-  name, sentence and switch at the top, then its explanation and picture.
+- **Simplifications**: one page for each simplification, in `SimplificationRegistry`'s order.
+  Each row has its icon and two lines: its short name, and under it where it stands in its
+  own words, such as "Dock" over "Locked" or "Not changed", or "Waiting for permission" while
+  it waits for access. A simplification's page has its name, sentence and switch at the top,
+  then its explanation and picture.
 - **Other**: Debugging, which is always last.
 
 The headings depart from the other Mac apps in this family, whose Settings sidebar is one

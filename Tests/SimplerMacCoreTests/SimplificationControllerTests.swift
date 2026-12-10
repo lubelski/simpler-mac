@@ -15,7 +15,8 @@ private final class StandInPermission: AccessibilityPermission {
 @MainActor
 private final class CountingSimplification: Simplification {
     static let info = SimplificationInfo(
-        id: "counting", name: "Counting", summary: "Counts.", explanation: "It counts.", needsAccessibility: true,
+        id: "counting", name: "Counting", summary: "Counts.", explanation: "It counts.", stateWhileOn: "Counting",
+        stateWhileOff: "Not counting", needsAccessibility: true,
         isOnByDefault: true)
     var starts = 0
     var stops = 0
@@ -28,7 +29,7 @@ private final class CountingSimplification: Simplification {
 private final class NoPermissionSimplification: Simplification {
     static let info = SimplificationInfo(
         id: "plain", name: "Plain", summary: "Needs nothing.", explanation: "It needs nothing.",
-        needsAccessibility: false, isOnByDefault: true)
+        stateWhileOn: "Working", stateWhileOff: "Not changed", needsAccessibility: false, isOnByDefault: true)
     var starts = 0
     init(context: SimplificationContext) {}
     func start() { starts += 1 }
@@ -40,7 +41,8 @@ private final class NoPermissionSimplification: Simplification {
 private final class OffByDefaultSimplification: Simplification {
     static let info = SimplificationInfo(
         id: "off-at-first", name: "Off at first", summary: "Waits to be chosen.",
-        explanation: "It starts off.", needsAccessibility: true, isOnByDefault: false)
+        explanation: "It starts off.", stateWhileOn: "Chosen", stateWhileOff: "Not chosen",
+        needsAccessibility: true, isOnByDefault: false)
     var starts = 0
     init(context: SimplificationContext) {}
     func start() { starts += 1 }
@@ -200,6 +202,35 @@ private final class OffByDefaultSimplification: Simplification {
         controller.stopAll()
         #expect(simplification.stops == 1)
         #expect(controller.runningIDs.isEmpty)
+    }
+
+    @Test func thePanelLineCountsWhatIsOnAndWhatWaits() {
+        #expect(PanelStatusLine.text(on: 0, waiting: 0) == "No simplifications are on.")
+        #expect(PanelStatusLine.text(on: 1, waiting: 0) == "1 simplification is on.")
+        #expect(PanelStatusLine.text(on: 4, waiting: 0) == "4 simplifications are on.")
+        #expect(PanelStatusLine.text(on: 0, waiting: 1) == "1 simplification is waiting for your permission.")
+        #expect(PanelStatusLine.text(on: 0, waiting: 2) == "2 simplifications are waiting for your permission.")
+        #expect(PanelStatusLine.text(on: 2, waiting: 1)
+            == "2 simplifications are on, and 1 more is waiting for your permission.")
+        #expect(PanelStatusLine.text(on: 1, waiting: 2)
+            == "1 simplification is on, and 2 more are waiting for your permission.")
+    }
+
+    @Test func theControllerCountsForThePanelLine() {
+        let permission = StandInPermission(trusted: false)
+        let controller = SimplificationController(
+            simplifications: [
+                CountingSimplification(context: .silent), NoPermissionSimplification(context: .silent),
+                OffByDefaultSimplification(context: .silent),
+            ],
+            permission: permission, defaults: freshDefaults())
+        #expect(controller.panelStatusLine == "1 simplification is on, and 1 more is waiting for your permission.")
+        permission.trusted = true
+        controller.refreshPermission()
+        #expect(controller.panelStatusLine == "2 simplifications are on.")
+        controller.setEnabled("counting", false)
+        controller.setEnabled("plain", false)
+        #expect(controller.panelStatusLine == "No simplifications are on.")
     }
 
     @Test func unknownIDsAreIgnored() {

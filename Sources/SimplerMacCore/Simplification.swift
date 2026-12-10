@@ -20,6 +20,13 @@ public struct SimplificationInfo: Sendable, Equatable, Identifiable {
     /// Two or three plain sentences: what used to happen, what happens now, and how to get
     /// the old behavior back.
     public let explanation: String
+    /// A few words for the Settings sidebar, under the short name, while the switch is on and
+    /// the simplification works, such as "Blocked" under "Full screen". They say what the Mac
+    /// does now, so they read right with no "On" beside them.
+    public let stateWhileOn: String
+    /// A few words for the same place while the switch is off, such as "Not changed" under
+    /// "Dock".
+    public let stateWhileOff: String
     /// A drawing that shows the change, or nil when words are enough.
     public let picture: SimplificationPicture?
     /// Whether the simplification can only work once the person allows system access
@@ -32,7 +39,7 @@ public struct SimplificationInfo: Sendable, Equatable, Identifiable {
 
     public init(
         id: String, name: String, shortName: String? = nil, symbolName: String = "switch.2",
-        summary: String, explanation: String,
+        summary: String, explanation: String, stateWhileOn: String, stateWhileOff: String,
         picture: SimplificationPicture? = nil, needsAccessibility: Bool, isOnByDefault: Bool
     ) {
         self.id = id
@@ -41,9 +48,26 @@ public struct SimplificationInfo: Sendable, Equatable, Identifiable {
         self.symbolName = symbolName
         self.summary = summary
         self.explanation = explanation
+        self.stateWhileOn = stateWhileOn
+        self.stateWhileOff = stateWhileOff
         self.picture = picture
         self.needsAccessibility = needsAccessibility
         self.isOnByDefault = isOnByDefault
+    }
+}
+
+extension SimplificationInfo {
+    /// The words every simplification shows while it waits for system access.
+    public static let waitingForPermissionState = "Waiting for permission"
+
+    /// Where the simplification stands, in its own words, as the Settings sidebar shows it
+    /// under the short name and its page shows it while it waits.
+    public func stateText(for status: SimplificationStatus) -> String {
+        switch status {
+        case .on: stateWhileOn
+        case .off: stateWhileOff
+        case .waitingForPermission: Self.waitingForPermissionState
+        }
     }
 }
 

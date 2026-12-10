@@ -139,7 +139,7 @@ struct SettingsRootView: View {
                 Section("Simplifications") {
                     ForEach(model.simplifications.infos) { info in
                         row(.simplification(info.id), title: info.shortName, symbolName: info.symbolName,
-                            status: model.simplifications.status(of: info.id))
+                            state: info.stateText(for: model.simplifications.status(of: info.id)))
                     }
                 }
                 Section("Other") {
@@ -161,39 +161,30 @@ struct SettingsRootView: View {
         .resizableWindow(minimumSize: Self.minimumSize, autosaveName: "SimplerMacSettings")
     }
 
-    /// One sidebar row. A simplification's row says on the right whether its switch is on.
-    private func row(
-        _ page: SettingsSection, title: String, symbolName: String, status: SimplificationStatus? = nil
-    ) -> some View {
+    /// One sidebar row. A simplification's row has two lines: its short name, and under it
+    /// where it stands, in its own words. It keeps both lines in every state, so a change of
+    /// state changes the words and nothing moves. The sidebar's own label style sets the icon
+    /// beside the name, at the size the person chose for sidebar icons in System Settings.
+    private func row(_ page: SettingsSection, title: String, symbolName: String, state: String? = nil) -> some View {
         // The sidebar draws the selected row's title heavier, which widens it. A weight on the
         // title's own Text overrides that, so the row keeps one weight across hover and
         // selection.
-        HStack(spacing: 4) {
-            Label {
+        Label {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title).fontWeight(.regular)
-            } icon: {
-                Image(systemName: symbolName)
+                if let state {
+                    Text(state)
+                        .font(.subheadline)
+                        .fontWeight(.regular)
+                        .foregroundStyle(.secondary)
+                }
             }
-            if let status {
-                Spacer(minLength: 4)
-                Text(Self.sidebarWord(status))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fontWeight(.regular)
-            }
+        } icon: {
+            Image(systemName: symbolName)
         }
         .lineLimit(1)
         .tag(page)
         .previewSelection(section == page, rendering: rendering)
-    }
-
-    /// The word beside a simplification in the sidebar.
-    static func sidebarWord(_ status: SimplificationStatus) -> String {
-        switch status {
-        case .off: "Off"
-        case .waitingForPermission: "Waiting"
-        case .on: "On"
-        }
     }
 
     @ViewBuilder private var detail: some View {
@@ -377,7 +368,7 @@ struct SimplificationPageView: View {
                 .padding(.vertical, 4)
                 if status == .waitingForPermission {
                     HStack {
-                        Label("Waiting for your permission", systemImage: "hourglass")
+                        Label(info.stateText(for: status), systemImage: "hourglass")
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button("Show Me How…", action: showSystemAccess)

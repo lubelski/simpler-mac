@@ -340,6 +340,8 @@ extension SimplificationInfo {
             the window as big as it can be, and the menu bar, the Dock, and your other windows \
             stay where they are. To have full screen back, turn this switch off.
             """,
+        stateWhileOn: "Blocked",
+        stateWhileOff: "Allowed",
         picture: .windowGrowsInsteadOfFullScreen,
         needsAccessibility: true,
         // On from the start: it is what the app was made for.
