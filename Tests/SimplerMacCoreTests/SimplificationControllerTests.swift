@@ -49,6 +49,20 @@ private final class OffByDefaultSimplification: Simplification {
     func stop() {}
 }
 
+/// Notes the order of everything the controller tells it.
+@MainActor
+private final class RecordingSimplification: Simplification {
+    static let info = SimplificationInfo(
+        id: "recording", name: "Recording", summary: "Records.", explanation: "It records.",
+        stateWhileOn: "On", stateWhileOff: "Off", needsAccessibility: false, isOnByDefault: false)
+    var calls: [String] = []
+    init(context: SimplificationContext) {}
+    func start() { calls.append("start") }
+    func stop() { calls.append("stop") }
+    func switchedOn() { calls.append("switchedOn") }
+    func switchedOff() { calls.append("switchedOff") }
+}
+
 @MainActor
 @Suite struct SimplificationControllerTests {
     private func freshDefaults() -> UserDefaults {
@@ -231,6 +245,32 @@ private final class OffByDefaultSimplification: Simplification {
         controller.setEnabled("counting", false)
         controller.setEnabled("plain", false)
         #expect(controller.panelStatusLine == "No simplifications are on.")
+    }
+
+    /// The Apps Menu's switch is its whole setup: it puts the icon in the Dock when the person
+    /// turns it on, and never at launch.
+    @Test func switchedOnComesOnlyFromAFlipAndBeforeStart() {
+        let defaults = freshDefaults()
+        let simplification = RecordingSimplification(context: .silent)
+        let controller = SimplificationController(
+            simplifications: [simplification], permission: StandInPermission(trusted: true), defaults: defaults)
+        controller.refreshPermission()
+        #expect(simplification.calls.isEmpty)
+        controller.setEnabled("recording", true)
+        #expect(simplification.calls == ["switchedOn", "start"])
+        // Turning on what is already on tells it nothing new.
+        controller.setEnabled("recording", true)
+        #expect(simplification.calls == ["switchedOn", "start"])
+        controller.setEnabled("recording", false)
+        #expect(simplification.calls == ["switchedOn", "start", "stop", "switchedOff"])
+
+        // A launch with the switch already on starts it, without switchedOn.
+        controller.setEnabled("recording", true)
+        let next = RecordingSimplification(context: .silent)
+        let relaunched = SimplificationController(
+            simplifications: [next], permission: StandInPermission(trusted: true), defaults: defaults)
+        relaunched.refreshPermission()
+        #expect(next.calls == ["start"])
     }
 
     @Test func unknownIDsAreIgnored() {

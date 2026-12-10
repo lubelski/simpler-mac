@@ -77,13 +77,15 @@ public final class SimplificationController {
     }
 
     /// Flips a simplification's switch, saves it, and starts or stops the simplification to
-    /// match. Turning a switch from on to off also tells the simplification, after it stops,
-    /// so it can put back a macOS setting it changed.
+    /// match. Turning a switch from off to on tells the simplification first, before it
+    /// starts, so it can do its one-time setup. Turning a switch from on to off also tells the
+    /// simplification, after it stops, so it can put back a macOS setting it changed.
     public func setEnabled(_ id: String, _ on: Bool) {
         guard let simplification = simplifications.first(where: { $0.info.id == id }) else { return }
         let wasOn = isEnabled(id)
         enabled[id] = on
         defaults.set(on, forKey: Self.enabledKey(for: id))
+        if !wasOn, on { simplification.switchedOn() }
         apply()
         if wasOn, !on { simplification.switchedOff() }
     }

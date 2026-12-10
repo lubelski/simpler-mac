@@ -125,10 +125,16 @@ public protocol Simplification: AnyObject {
     /// simplification that changed a macOS setting puts it back here. The default does
     /// nothing.
     func switchedOff()
+    /// Called when the person turns the switch on, and only then: not at launch with the switch
+    /// already on. It comes before `start()`. A simplification whose switch is its whole setup,
+    /// such as the Apps Menu putting its icon in the Dock, does that setup here, so a relaunch
+    /// does not do it again. The default does nothing.
+    func switchedOn()
 }
 
 extension Simplification {
     public func switchedOff() {}
+    public func switchedOn() {}
 }
 
 /// What the app hands every simplification when it makes one.

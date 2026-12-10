@@ -1,0 +1,157 @@
+import CoreGraphics
+import Foundation
+
+/// The edge of the screen the Dock sits on, from the Dock's `orientation` preference.
+public enum DockEdge: String, Sendable, CaseIterable {
+    case bottom, left, right
+
+    /// The edge a value of `com.apple.dock` `orientation` names. Bottom when it is not set,
+    /// which is how macOS leaves it until the Dock is moved.
+    public init(orientation: Any?) {
+        self = (orientation as? String).flatMap { DockEdge(rawValue: $0.lowercased()) } ?? .bottom
+    }
+}
+
+/// The panel's size: it holds every thing in the menu, up to a few rows, and keeps that size
+/// while the search filters, so the panel does not jump while the person types.
+public enum AppsMenuPanelSize {
+    public static let gridColumns = 4
+    public static let gridTile = CGSize(width: 88, height: 92)
+    /// Rows the grid shows before it scrolls.
+    public static let gridMaxRows = 5
+    public static let listWidth: CGFloat = 280
+    public static let listRowHeight: CGFloat = 34
+    /// Rows the list shows before it scrolls.
+    public static let listMaxRows = 12
+    /// Space around the content, and the search field's band at the top.
+    public static let padding: CGFloat = 12
+    public static let searchBand: CGFloat = 40
+    /// The panel with nothing in the menu: one line of words, no search field.
+    public static let empty = CGSize(width: 320, height: 76)
+
+    /// The panel's size for `count` things shown in `layout`.
+    public static func size(count: Int, layout: AppsMenuLayout) -> CGSize {
+        guard count > 0 else { return empty }
+        switch layout {
+        case .grid:
+            let rows = min((count + gridColumns - 1) / gridColumns, gridMaxRows)
+            return CGSize(
+                width: gridTile.width * CGFloat(gridColumns) + padding * 2,
+                height: padding + searchBand + gridTile.height * CGFloat(rows) + padding)
+        case .list:
+            let rows = min(count, listMaxRows)
+            return CGSize(
+                width: listWidth,
+                height: padding + searchBand + listRowHeight * CGFloat(rows) + padding)
+        }
+    }
+}
+
+/// Where the panel opens: beside the Dock icon that was clicked.
+///
+/// The Dock tells the helper nothing about where its icon is, but the pointer is on it when the
+/// click arrives. So the panel is centered on the pointer along the Dock, and sits a little way
+/// out from the Dock, clear of the name the Dock shows over the icon. When the pointer is not
+/// near the Dock, as when the helper was opened some other way, the panel opens in the middle
+/// of the screen the pointer is on.
+///
+/// All rectangles are in AppKit's screen coordinates, y up.
+public enum AppsMenuPlacement {
+    /// The gap between the Dock and the panel. It clears the Dock's name tooltip, which drew
+    /// over a panel 8 points above the Dock.
+    public static let gapFromDock: CGFloat = 30
+    /// The panel keeps at least this far from the edges of the visible area.
+    public static let margin: CGFloat = 8
+    /// How far beyond the Dock's own thickness the pointer can be and still count as on it.
+    public static let reach: CGFloat = 24
+    /// The Dock's thickness to assume when the screen leaves it no room, as when it hides
+    /// itself until the pointer comes near.
+    public static let hiddenDockThickness: CGFloat = 80
+
+    /// The panel's frame.
+    public static func frame(
+        panelSize size: CGSize, pointer: CGPoint, screenFrame screen: CGRect, visibleFrame visible: CGRect,
+        dockEdge edge: DockEdge
+    ) -> CGRect {
+        let thickness = dockThickness(edge: edge, screenFrame: screen, visibleFrame: visible)
+        guard isNearDock(pointer: pointer, edge: edge, thickness: thickness, screenFrame: screen) else {
+            return CGRect(
+                x: clamp(visible.midX - size.width / 2, visible.minX + margin, visible.maxX - margin - size.width),
+                y: clamp(visible.midY - size.height / 2, visible.minY + margin, visible.maxY - margin - size.height),
+                width: size.width, height: size.height)
+        }
+        switch edge {
+        case .bottom:
+            return CGRect(
+                x: clamp(pointer.x - size.width / 2, visible.minX + margin, visible.maxX - margin - size.width),
+                y: clamp(screen.minY + thickness + gapFromDock, visible.minY + margin, visible.maxY - margin - size.height),
+                width: size.width, height: size.height)
+        case .left:
+            return CGRect(
+                x: clamp(screen.minX + thickness + gapFromDock, visible.minX + margin, visible.maxX - margin - size.width),
+                y: clamp(pointer.y - size.height / 2, visible.minY + margin, visible.maxY - margin - size.height),
+                width: size.width, height: size.height)
+        case .right:
+            return CGRect(
+                x: clamp(screen.maxX - thickness - gapFromDock - size.width, visible.minX + margin,
+                         visible.maxX - margin - size.width),
+                y: clamp(pointer.y - size.height / 2, visible.minY + margin, visible.maxY - margin - size.height),
+                width: size.width, height: size.height)
+        }
+    }
+
+    /// How much of the screen's edge the Dock takes: the gap between the screen and its
+    /// visible area on the Dock's side, or `hiddenDockThickness` when there is almost none.
+    public static func dockThickness(edge: DockEdge, screenFrame screen: CGRect, visibleFrame visible: CGRect) -> CGFloat {
+        let gap: CGFloat = switch edge {
+        case .bottom: visible.minY - screen.minY
+        case .left: visible.minX - screen.minX
+        case .right: screen.maxX - visible.maxX
+        }
+        return gap < 20 ? hiddenDockThickness : gap
+    }
+
+    /// Whether the pointer is over the Dock, or just beyond it.
+    public static func isNearDock(pointer: CGPoint, edge: DockEdge, thickness: CGFloat, screenFrame screen: CGRect) -> Bool {
+        guard screen.insetBy(dx: -1, dy: -1).contains(pointer) else { return false }
+        let distance: CGFloat = switch edge {
+        case .bottom: pointer.y - screen.minY
+        case .left: pointer.x - screen.minX
+        case .right: screen.maxX - pointer.x
+        }
+        return distance <= thickness + reach
+    }
+
+    /// `value` kept between `low` and `high`. When the range is empty, as for a panel bigger
+    /// than the room, `low`, so the panel's start stays on screen.
+    static func clamp(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+        guard high >= low else { return low }
+        return min(max(value, low), high)
+    }
+}
+
+/// What a click on the Dock icon does to the panel.
+///
+/// A click on the icon while the panel is open is the second click that closes it. But that
+/// same click is also a click outside the panel, which closes the panel a moment before the
+/// Dock's reopen event arrives. Without this rule, the reopen would open it again.
+public enum AppsMenuDockClick {
+    public enum Action: Equatable, Sendable {
+        case open
+        case close
+        /// The panel just closed for this same click. Leave it closed.
+        case nothing
+    }
+
+    /// How soon after a close for a click outside a reopen counts as the same click.
+    public static let sameClickWindow: TimeInterval = 0.6
+
+    public static func action(isOpen: Bool, closedForClickOutsideAt: Date?, now: Date) -> Action {
+        if isOpen { return .close }
+        if let closed = closedForClickOutsideAt, now.timeIntervalSince(closed) >= 0,
+           now.timeIntervalSince(closed) < sameClickWindow {
+            return .nothing
+        }
+        return .open
+    }
+}
