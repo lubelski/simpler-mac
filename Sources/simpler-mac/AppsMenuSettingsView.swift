@@ -266,6 +266,16 @@ struct AppsMenuSettingsSections: View {
             select(thing)
             sheet = .change(thing)
         }
+        // Only for an app that can open a new window or tab, with only the choices it has.
+        if case .app(let app) = thing.kind, AppsMenuNewWindowApps.offersChoices(app) {
+            Menu("When Clicked") {
+                ForEach(AppsMenuNewWindowApps.choices(for: app.bundleIdentifier)) { choice in
+                    Toggle(choice.title, isOn: Binding(
+                        get: { AppsMenuNewWindowApps.choice(for: app) == choice },
+                        set: { if $0 { library.setWhenClicked(thing.id, to: choice) } }))
+                }
+            }
+        }
         // In the order the page shows them, "Unfiled" last.
         Menu("Move to Section") {
             ForEach(library.contents.sections, id: \.self) { name in

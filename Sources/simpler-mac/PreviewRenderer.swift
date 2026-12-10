@@ -150,6 +150,9 @@ enum PreviewRenderer {
              model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.withUnfiled), [("light", .aqua)]),
             ("settings-simplification-\(AppsMenu.id)-unfiled-list", .simplification(AppsMenu.id),
              model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.withUnfiledAsList), [("light", .aqua)]),
+            // Apps that open a new window or a new tab each time, as the list says it.
+            ("settings-simplification-\(AppsMenu.id)-new-window-list", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.newWindowsAsList), looks),
             ("settings-simplification-\(AppsMenu.id)-many", .simplification(AppsMenu.id),
              model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageWithMany), looks),
             ("settings-simplification-\(AppsMenu.id)-many-list", .simplification(AppsMenu.id),
@@ -446,6 +449,19 @@ enum AppsMenuSamples {
     /// middle of the second.
     static let codeStudio = "Example Code Studio", remoteDesktop = "Example Remote Desktop Beta",
         remoteDesktopConnection = "Example Remote Desktop Connection Beta"
+
+    /// Apps that can open a new window or tab: Google Chrome set to a new window and iTerm2 to
+    /// a new tab, beside an app with no choice and a web page.
+    static var newWindowsAsList: AppsMenuContents {
+        AppsMenuContents(layout: .list, things: [
+            app("Mail", "com.apple.mail"),
+            AppsMenuThing(name: "Google Chrome", kind: .app(.init(
+                path: "/Applications/Google Chrome.app", bundleIdentifier: "com.google.Chrome", whenClicked: .newWindow))),
+            AppsMenuThing(name: "iTerm2", kind: .app(.init(
+                path: "/Applications/iTerm.app", bundleIdentifier: "com.googlecode.iterm2", whenClicked: .newTab))),
+            web("Bank", "bank"),
+        ])
+    }
 
     /// A small menu with two sections and things in none, so "Unfiled" shows last without
     /// scrolling, with long names beside short ones.

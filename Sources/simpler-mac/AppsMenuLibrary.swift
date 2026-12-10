@@ -68,6 +68,12 @@ final class AppsMenuLibrary {
         save()
     }
 
+    /// Sets what a click on an app does: open it, or a new window or tab where it offers one.
+    func setWhenClicked(_ id: UUID, to choice: AppsMenuClickChoice) {
+        contents.setWhenClicked(id, to: choice)
+        save()
+    }
+
     /// Moves a thing into a section, making it if it is new, or out of every section for nil.
     func move(_ id: UUID, toSection name: String?) {
         contents.move(id, toSection: name)

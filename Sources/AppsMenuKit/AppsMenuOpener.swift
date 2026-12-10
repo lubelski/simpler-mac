@@ -14,7 +14,7 @@ public enum AppsMenuOpener {
         switch thing.kind {
         case .app(let app):
             guard let url = appURL(app) else { return }
-            workspace.openApplication(at: url, configuration: configuration)
+            openApp(app, at: url)
         case .webPage(let page):
             guard let address = URL(string: page.address) else { return }
             if let browser = appURL(bundleIdentifier: page.browserBundleIdentifier) {
@@ -26,6 +26,65 @@ public enum AppsMenuOpener {
             }
         case .settingsPage(let page):
             if let address = page.address { workspace.open(address) }
+        }
+    }
+
+    /// Opens an app as its click choice says (`AppsMenuClickPlan`): a new window or tab when one
+    /// is chosen and the app is running, else the app itself. A request that fails falls back
+    /// to opening the app, so a click always opens something.
+    static func openApp(_ app: AppsMenuThing.App, at url: URL) {
+        let running = app.bundleIdentifier.flatMap {
+            NSRunningApplication.runningApplications(withBundleIdentifier: $0).first { !$0.isTerminated }
+        }
+        var localState: Data?
+        if AppsMenuNewWindowApps.choice(for: app) == .newWindow,
+           let file = AppsMenuNewWindowApps.entry(for: app.bundleIdentifier)?.chromeLocalState {
+            localState = FileManager.default.contents(atPath: NSHomeDirectory() + "/" + file)
+        }
+        switch AppsMenuClickPlan.plan(for: app, isRunning: running != nil, chromeLocalState: localState) {
+        case .openApp:
+            openPlainly(at: url)
+        case .request(let request):
+            perform(request, appAt: url, running: running)
+        }
+    }
+
+    /// Opens the app the plain way: launched, or brought forward when it is running.
+    private static func openPlainly(at url: URL) {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+    }
+
+    private static func perform(_ request: AppsMenuNewWindowRequest, appAt url: URL, running: NSRunningApplication?) {
+        let workspace = NSWorkspace.shared
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        let fallBack: @Sendable (Error?) -> Void = { error in
+            guard error != nil else { return }
+            Task { @MainActor in openPlainly(at: url) }
+        }
+        switch request {
+        case .openAddress(let address):
+            guard let address = URL(string: address) else { return openPlainly(at: url) }
+            workspace.open([address], withApplicationAt: url, configuration: configuration) { _, error in fallBack(error) }
+        case .newLaunch(let arguments):
+            configuration.arguments = arguments
+            configuration.createsNewApplicationInstance = true
+            workspace.openApplication(at: url, configuration: configuration) { _, error in
+                fallBack(error)
+                // The new instance hands the arguments to the running one and quits; bring the
+                // running one forward with its new window.
+                if error == nil { Task { @MainActor in running?.activate() } }
+            }
+        case .service(let name):
+            let pasteboard = NSPasteboard(name: NSPasteboard.Name("dev.lubelski.simpler-mac.apps-menu.service.\(UUID().uuidString)"))
+            defer { pasteboard.releaseGlobally() }
+            pasteboard.declareTypes([.string], owner: nil)
+            guard pasteboard.setString(NSHomeDirectory(), forType: .string), NSPerformService(name, pasteboard) else {
+                return openPlainly(at: url)
+            }
+            running?.activate()
         }
     }
 
