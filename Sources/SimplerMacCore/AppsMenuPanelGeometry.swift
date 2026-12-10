@@ -16,7 +16,14 @@ public enum DockEdge: String, Sendable, CaseIterable {
 /// while the search filters, so the panel does not jump while the person types.
 public enum AppsMenuPanelSize {
     public static let gridColumns = 4
-    public static let gridTile = CGSize(width: 88, height: 92)
+    /// Each thing's cell in the grid. Wide enough for a name such as "Google Chrome" (88 points
+    /// at the 12-point label size) on one line, with room between the icons.
+    public static let gridTile = CGSize(width: 112, height: 112)
+    /// The icon in the grid.
+    public static let gridIcon: CGFloat = 72
+    /// The room a name has under its icon: the cell, less its 2-point inset on each side and
+    /// the label's 4-point padding on each side.
+    public static var gridLabelWidth: CGFloat { gridTile.width - 4 - 8 }
     /// Rows the grid shows before it scrolls.
     public static let gridMaxRows = 5
     public static let listWidth: CGFloat = 280
@@ -139,8 +146,9 @@ public enum AppsMenuDockClick {
     public enum Action: Equatable, Sendable {
         case open
         case close
-        /// The panel just closed for this same click. Leave it closed.
-        case nothing
+        /// The panel just closed for this same click, as a click outside. Leave it closed, and
+        /// give the focus back, since the Dock made the Apps Menu the active app for the click.
+        case closedByThisClick
     }
 
     /// How soon after a close for a click outside a reopen counts as the same click.
@@ -150,8 +158,30 @@ public enum AppsMenuDockClick {
         if isOpen { return .close }
         if let closed = closedForClickOutsideAt, now.timeIntervalSince(closed) >= 0,
            now.timeIntervalSince(closed) < sameClickWindow {
-            return .nothing
+            return .closedByThisClick
         }
         return .open
+    }
+}
+
+/// Why the panel closed, and what that means for the keyboard focus.
+///
+/// A click on the Dock icon makes the Apps Menu the active app, though it has no window but
+/// the panel. When the panel closes without opening anything, the Apps Menu must hand the focus
+/// back to the app that was in front, or the keyboard goes nowhere. When a thing was opened,
+/// that thing takes the focus itself. When another app was clicked, that app has it already.
+public enum AppsMenuPanelClose: Equatable, Sendable {
+    /// A thing was opened.
+    case opened
+    /// Escape, or a second click on the Dock icon.
+    case dismissed
+    /// A click elsewhere, or another window took the focus. When the click was on the Apps
+    /// Menu's own Dock icon, the Dock makes the Apps Menu active a moment later.
+    case clickOutside
+
+    /// Whether the Apps Menu should give the focus back now: only while it is the active app
+    /// with no panel open, and not after opening a thing.
+    public func givesFocusBack(isActive: Bool, isPanelOpen: Bool) -> Bool {
+        self != .opened && isActive && !isPanelOpen
     }
 }

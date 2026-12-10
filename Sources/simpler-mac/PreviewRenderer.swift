@@ -221,22 +221,24 @@ enum PreviewRenderer {
                 .background(Color.primary.opacity(0.08)),
             size: nil, defaults: defaults, appearance: .aqua))
 
-        // The Apps Menu's panel, as it opens from the Dock: a grid, a list, filtered by a
-        // search, with nothing matching, and with nothing in the menu. On a plain backdrop,
-        // since it floats over whatever is behind it.
-        let panelStates: [(String, AppsMenuContents, String, [(String, NSAppearance.Name)])] = [
-            ("grid", AppsMenuSamples.panel, "", looks),
-            ("list", AppsMenuSamples.panelAsList, "", [("light", .aqua)]),
-            ("filtered", AppsMenuSamples.panel, "ba", [("light", .aqua)]),
-            ("nothing-matches", AppsMenuSamples.panel, "zoom", [("light", .aqua)]),
-            ("empty", .empty, "", [("light", .aqua)]),
+        // The Apps Menu's panel, as it opens from the Dock: a grid with nothing highlighted, a
+        // thing highlighted by the arrow keys, a list, filtered by a search (its first match
+        // highlighted), with nothing matching, and with nothing in the menu. On a plain
+        // backdrop, since it floats over whatever is behind it.
+        let panelStates: [(String, AppsMenuContents, String, Int?, [(String, NSAppearance.Name)])] = [
+            ("grid", AppsMenuSamples.panel, "", nil, looks),
+            ("highlight", AppsMenuSamples.panel, "", 9, [("light", .aqua)]),
+            ("list", AppsMenuSamples.panelAsList, "", nil, [("light", .aqua)]),
+            ("filtered", AppsMenuSamples.panel, "ba", nil, [("light", .aqua)]),
+            ("nothing-matches", AppsMenuSamples.panel, "zoom", nil, [("light", .aqua)]),
+            ("empty", .empty, "", nil, [("light", .aqua)]),
         ]
-        for (name, contents, query, styles) in panelStates {
+        for (name, contents, query, highlighted, styles) in panelStates {
             for (look, appearance) in styles {
+                let panelModel = AppsMenuPanelModel(
+                    contents: contents, query: query, highlighted: highlighted, open: { _ in }, close: {})
                 save("apps-menu-panel-\(name)-\(look)", window(
-                    AppsMenuPanelView(
-                        contents: contents, storage: .inMemory, query: query, focusesSearch: false,
-                        open: { _ in }, close: {})
+                    AppsMenuPanelView(model: panelModel, storage: .inMemory)
                         .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
                         .padding(28)
                         .background(Color.primary.opacity(0.08)),
@@ -362,9 +364,19 @@ enum AppsMenuSamples {
     static let panel = AppsMenuContents(layout: .grid, things: [
         app("Mail", "com.apple.mail"), app("Photos", "com.apple.Photos"), app("Messages", "com.apple.MobileSMS"),
         app("FaceTime", "com.apple.FaceTime"), app("Calendar", "com.apple.iCal"), app("Notes", "com.apple.Notes"),
-        web("Bank", "bank"), web("Doctor", "doctor"), app("Weather", "com.apple.weather"), app("Maps", "com.apple.Maps"),
+        web("Bank", "bank"), web("Doctor", "doctor"), app("Weather", "com.apple.weather"), longName,
         settings(.wifi), settings(.printersAndScanners),
     ])
+
+    /// A thing with a long name, which must fit under its icon in the grid: Google Chrome with
+    /// its own icon where it is installed, else a web page of that name, on a letter tile.
+    private static var longName: AppsMenuThing {
+        let path = "/Applications/Google Chrome.app"
+        if FileManager.default.fileExists(atPath: path) {
+            return AppsMenuThing(name: "Google Chrome", kind: .app(.init(path: path, bundleIdentifier: "com.google.Chrome")))
+        }
+        return web("Google Chrome", "browser")
+    }
 
     static var panelAsList: AppsMenuContents { AppsMenuContents(layout: .list, things: panel.things) }
 }

@@ -1,46 +1,127 @@
 import AppKit
+import Observation
 import SimplerMacCore
 import SwiftUI
+
+/// What the open panel holds: the things, the search text, and the one highlight, which
+/// Return opens. The Apps Menu app hands it each key as it arrives (`handleKeyDown`), before
+/// the search field sees it. The rules are in `SimplerMacCore`: `AppsMenuPanelKey` for what a
+/// key does, `AppsMenuHighlight` for where the highlight goes.
+@MainActor
+@Observable
+public final class AppsMenuPanelModel {
+    public let contents: AppsMenuContents
+    /// The search text. A change highlights the first match, or nothing when it is cleared.
+    public var query: String {
+        didSet {
+            guard query != oldValue else { return }
+            highlightedID = AppsMenuHighlight.afterSearch(query: query, matchCount: shown.count).map { shown[$0].id }
+        }
+    }
+    /// The highlighted thing, or nil.
+    public private(set) var highlightedID: UUID?
+    @ObservationIgnored weak var searchField: AppsMenuSearchField.Field?
+    @ObservationIgnored private let openThing: (AppsMenuThing) -> Void
+    @ObservationIgnored private let closePanel: () -> Void
+
+    /// - Parameters:
+    ///   - highlighted: the index of the thing to highlight among those shown, for renders.
+    ///   - open: opens a thing and closes the panel.
+    ///   - close: closes the panel without opening anything.
+    public init(
+        contents: AppsMenuContents, query: String = "", highlighted: Int? = nil,
+        open: @escaping (AppsMenuThing) -> Void, close: @escaping () -> Void
+    ) {
+        self.contents = contents
+        self.query = query
+        openThing = open
+        closePanel = close
+        let shown = AppsMenuFilter.matches(contents.things, query: query)
+        let index = highlighted ?? AppsMenuHighlight.afterSearch(query: query, matchCount: shown.count)
+        highlightedID = index.flatMap { shown.indices.contains($0) ? shown[$0].id : nil }
+    }
+
+    /// The things the search lets through, in the menu's order.
+    public var shown: [AppsMenuThing] { AppsMenuFilter.matches(contents.things, query: query) }
+
+    /// The panel's size, the same for every search. See `AppsMenuPanelSize`.
+    public var size: CGSize { AppsMenuPanelSize.size(count: contents.things.count, layout: contents.layout) }
+
+    private var highlightedIndex: Int? {
+        guard let highlightedID else { return nil }
+        return shown.firstIndex { $0.id == highlightedID }
+    }
+
+    /// Highlights a thing, as the pointer moving over it does.
+    func highlight(_ thing: AppsMenuThing) {
+        highlightedID = thing.id
+    }
+
+    func open(_ thing: AppsMenuThing) { openThing(thing) }
+
+    func openHighlighted() {
+        guard let index = highlightedIndex else { return }
+        openThing(shown[index])
+    }
+
+    func close() { closePanel() }
+
+    /// Handles a key that arrives while the panel is open. True when the panel used it up;
+    /// false leaves it to the window, which hands it to whatever has the keyboard focus.
+    public func handleKeyDown(_ event: NSEvent) -> Bool {
+        let editor = searchField?.currentEditor() as? NSTextView
+        let focused = editor != nil && searchField?.window?.firstResponder === editor
+        let textIsEmpty = (searchField?.stringValue ?? query).isEmpty
+        let action = AppsMenuPanelKey.action(
+            keyCode: event.keyCode, characters: event.characters,
+            hasCommandOrControl: !event.modifierFlags.intersection([.command, .control]).isEmpty,
+            isComposing: focused && (editor?.hasMarkedText() ?? false),
+            searchFieldFocused: focused, searchTextIsEmpty: textIsEmpty)
+        switch action {
+        case .close:
+            close()
+            return true
+        case .openHighlighted:
+            openHighlighted()
+            return true
+        case .move(let arrow):
+            let shown = shown
+            let layout = AppsMenuHighlight.arrowLayout(panel: contents.layout, typingInSearch: focused && !textIsEmpty)
+            if let index = AppsMenuHighlight.moved(from: highlightedIndex, arrow: arrow, count: shown.count, layout: layout) {
+                highlightedID = shown[index].id
+            }
+            return true
+        case .startSearch:
+            // The focus moves into the field, and the key goes on to it as its first letter.
+            searchField?.focus()
+            return false
+        case .pass:
+            return false
+        }
+    }
+}
 
 /// The panel the Apps Menu opens from the Dock: a small search field at the top, and the things
 /// in the menu as a grid of four across or as a list.
 ///
 /// It only opens things. Nothing in it can be dragged, removed, renamed or reordered, and it
 /// has no right-click menu: the things are chosen in Simpler Mac's Settings. The panel keeps
-/// one size while the search filters, so nothing jumps while the person types.
+/// one size while the search filters, so nothing jumps while the person types. The search
+/// field does not have the focus when the panel opens; typing a letter, or a click in it, moves
+/// the focus there. The arrow keys move the highlight, and Return opens the highlighted thing.
 public struct AppsMenuPanelView: View {
-    let contents: AppsMenuContents
+    @Bindable var model: AppsMenuPanelModel
     let storage: AppsMenuStorage
-    /// Opens a thing and closes the panel.
-    let open: (AppsMenuThing) -> Void
-    /// Closes the panel, for Escape.
-    let close: () -> Void
-    /// Whether the search field takes the keyboard focus when it appears. Renders say no.
-    let focusesSearch: Bool
-    @State private var query: String
 
-    public init(
-        contents: AppsMenuContents, storage: AppsMenuStorage, query: String = "", focusesSearch: Bool = true,
-        open: @escaping (AppsMenuThing) -> Void, close: @escaping () -> Void
-    ) {
-        self.contents = contents
+    public init(model: AppsMenuPanelModel, storage: AppsMenuStorage) {
+        self.model = model
         self.storage = storage
-        self.focusesSearch = focusesSearch
-        self.open = open
-        self.close = close
-        _query = State(initialValue: query)
-    }
-
-    /// The panel's size, the same for every search. See `AppsMenuPanelSize`.
-    public var size: CGSize {
-        AppsMenuPanelSize.size(count: contents.things.count, layout: contents.layout)
     }
 
     public var body: some View {
-        let matches = AppsMenuFilter.matches(contents.things, query: query)
-        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shown = model.shown
         VStack(spacing: 0) {
-            if contents.things.isEmpty {
+            if model.contents.things.isEmpty {
                 Text(AppsMenuWords.panelEmpty)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -48,35 +129,36 @@ public struct AppsMenuPanelView: View {
                     .padding(.horizontal, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                AppsMenuSearchField(
-                    text: $query, takesFocus: focusesSearch,
-                    onReturn: {
-                        if let first = AppsMenuFilter.firstMatch(contents.things, query: query) { open(first) }
-                    },
-                    onEscape: close)
+                AppsMenuSearchField(model: model)
                     // The field's own height, centered in the band, so its bezel is not stretched.
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(height: 28)
                     .padding(.horizontal, AppsMenuPanelSize.padding)
                     .padding(.top, AppsMenuPanelSize.padding)
                     .padding(.bottom, AppsMenuPanelSize.searchBand - 28)
-                if matches.isEmpty {
-                    Text(AppsMenuWords.nothingMatches(query))
+                if shown.isEmpty {
+                    Text(AppsMenuWords.nothingMatches(model.query))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 20)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ScrollView {
-                        things(matches, highlightFirst: searching)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            things(shown)
+                        }
+                        .scrollIndicators(.automatic)
+                        .onChange(of: model.highlightedID) { _, id in
+                            // Keep the highlighted thing in view as the arrows move it.
+                            if let id { proxy.scrollTo(id) }
+                        }
                     }
-                    .scrollIndicators(.automatic)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 Color.clear.frame(height: AppsMenuPanelSize.padding)
             }
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: model.size.width, height: model.size.height)
         .background(Color(nsColor: .windowBackgroundColor))
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
@@ -85,50 +167,48 @@ public struct AppsMenuPanelView: View {
         }
     }
 
-    @ViewBuilder private func things(_ shown: [AppsMenuThing], highlightFirst: Bool) -> some View {
-        switch contents.layout {
+    @ViewBuilder private func things(_ shown: [AppsMenuThing]) -> some View {
+        switch model.contents.layout {
         case .grid:
             LazyVGrid(
                 columns: Array(repeating: GridItem(.fixed(AppsMenuPanelSize.gridTile.width), spacing: 0),
                                count: AppsMenuPanelSize.gridColumns),
                 alignment: .leading, spacing: 0
             ) {
-                ForEach(shown) { thing in
-                    AppsMenuPanelTile(
-                        thing: thing, storage: storage, layout: .grid,
-                        isFirstMatch: highlightFirst && thing.id == shown.first?.id) { open(thing) }
-                }
+                ForEach(shown) { thing in tile(thing, .grid).id(thing.id) }
             }
             .padding(.horizontal, AppsMenuPanelSize.padding)
         case .list:
             VStack(spacing: 0) {
-                ForEach(shown) { thing in
-                    AppsMenuPanelTile(
-                        thing: thing, storage: storage, layout: .list,
-                        isFirstMatch: highlightFirst && thing.id == shown.first?.id) { open(thing) }
-                }
+                ForEach(shown) { thing in tile(thing, .list).id(thing.id) }
             }
             .padding(.horizontal, AppsMenuPanelSize.padding - 6)
         }
     }
+
+    private func tile(_ thing: AppsMenuThing, _ layout: AppsMenuLayout) -> some View {
+        AppsMenuPanelTile(
+            thing: thing, storage: storage, layout: layout, isHighlighted: model.highlightedID == thing.id,
+            hover: { model.highlight(thing) }, action: { model.open(thing) })
+    }
 }
 
-/// One thing in the panel: a button with the icon and the name, highlighted under the pointer,
-/// and while it is what Return would open.
+/// One thing in the panel: a button with the icon and the name, tinted while it is the
+/// highlighted thing, which the pointer moving over it also makes it.
 struct AppsMenuPanelTile: View {
     let thing: AppsMenuThing
     let storage: AppsMenuStorage
     let layout: AppsMenuLayout
-    let isFirstMatch: Bool
+    let isHighlighted: Bool
+    let hover: () -> Void
     let action: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             switch layout {
             case .grid:
-                VStack(spacing: 4) {
-                    AppsMenuThingIcon(thing: thing, size: 56, storage: storage)
+                VStack(spacing: 6) {
+                    AppsMenuThingIcon(thing: thing, size: AppsMenuPanelSize.gridIcon, storage: storage)
                     Text(thing.name)
                         .font(.system(size: 12))
                         .lineLimit(1)
@@ -152,58 +232,59 @@ struct AppsMenuPanelTile: View {
         }
         .buttonStyle(.plain)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isFirstMatch ? Color.accentColor.opacity(0.18) : hovering ? Color.primary.opacity(0.08) : .clear))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(isHighlighted ? Color.accentColor.opacity(0.18) : .clear))
         .padding(2)
-        .onHover { hovering = $0 }
+        .onHover { if $0 { hover() } }
         .help(thing.name)
         .accessibilityLabel(thing.name)
+        .accessibilityAddTraits(isHighlighted ? .isSelected : [])
     }
 }
 
-/// The platform's search field, which takes the keyboard focus when it appears. Return opens
-/// the first match and Escape closes the panel.
+/// The platform's search field. It does not take the keyboard focus when the panel opens, so
+/// it shows no focus ring then: it takes it from a click in it, or when typing starts a search
+/// (`focus()`). Its delegate also closes the panel on Escape and opens the highlighted thing on
+/// Return, in case a key reaches it before the panel's own handling.
 struct AppsMenuSearchField: NSViewRepresentable {
-    @Binding var text: String
-    let takesFocus: Bool
-    let onReturn: () -> Void
-    let onEscape: () -> Void
+    let model: AppsMenuPanelModel
 
-    func makeNSView(context: Context) -> FocusingSearchField {
-        let field = FocusingSearchField()
-        field.takesFocus = takesFocus
+    func makeNSView(context: Context) -> Field {
+        let field = Field()
         field.placeholderString = "Search"
         field.delegate = context.coordinator
-        field.stringValue = text
+        field.stringValue = model.query
         field.focusRingType = .default
         field.sendsWholeSearchString = false
+        model.searchField = field
         return field
     }
 
-    func updateNSView(_ field: FocusingSearchField, context: Context) {
-        context.coordinator.parent = self
-        if field.stringValue != text { field.stringValue = text }
+    func updateNSView(_ field: Field, context: Context) {
+        context.coordinator.model = model
+        model.searchField = field
+        if field.stringValue != model.query { field.stringValue = model.query }
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+    func makeCoordinator() -> Coordinator { Coordinator(model: model) }
 
     @MainActor
     final class Coordinator: NSObject, NSSearchFieldDelegate {
-        var parent: AppsMenuSearchField
-        init(parent: AppsMenuSearchField) { self.parent = parent }
+        var model: AppsMenuPanelModel
+        init(model: AppsMenuPanelModel) { self.model = model }
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSSearchField else { return }
-            parent.text = field.stringValue
+            model.query = field.stringValue
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
             case #selector(NSResponder.insertNewline(_:)):
-                parent.onReturn()
+                model.openHighlighted()
                 return true
             case #selector(NSResponder.cancelOperation(_:)):
-                parent.onEscape()
+                model.close()
                 return true
             default:
                 return false
@@ -211,16 +292,34 @@ struct AppsMenuSearchField: NSViewRepresentable {
         }
     }
 
-    final class FocusingSearchField: NSSearchField {
-        var takesFocus = true
+    final class Field: NSSearchField {
+        /// Set once the person has asked for the field, by typing or clicking.
+        private var focusAllowed = false
 
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard takesFocus, let window else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                window.makeFirstResponder(self)
-            }
+        /// The field refuses the focus the window or SwiftUI would give it on its own when the
+        /// panel opens, and takes it from a click.
+        override var acceptsFirstResponder: Bool {
+            focusAllowed || NSApp.currentEvent?.type == .leftMouseDown
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            focusAllowed = true
+            super.mouseDown(with: event)
+        }
+
+        /// Moves the keyboard focus here, for a search started by typing.
+        func focus() {
+            focusAllowed = true
+            window?.makeFirstResponder(self)
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            let became = super.becomeFirstResponder()
+            if became { focusAllowed = true }
+            // No inline predictions: they suggest words from outside the menu, and the text
+            // input system keeps an Escape to dismiss one.
+            (currentEditor() as? NSTextView)?.inlinePredictionType = .no
+            return became
         }
     }
 }
