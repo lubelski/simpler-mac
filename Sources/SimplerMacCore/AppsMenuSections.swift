@@ -3,35 +3,85 @@ import Foundation
 /// Optional labeled sections in the Apps Menu.
 ///
 /// - A thing sits in one section, or in none. A section is a name.
-/// - Things with no section come first, under no heading. Then each section, under its name,
-///   in the order the sections were made. Within each, things stay in the order they were
-///   added. A menu with no sections is one run of things, as before sections.
-/// - A section exists while a thing is in it. A section left empty goes away.
+/// - A menu with no sections is one run of things under no heading, as before sections.
+/// - Once the menu has a section, each section shows under its name, in the person's order, and
+///   the things in no section show last, under "Unfiled". "Unfiled" is a fixed label, not a
+///   stored section: it cannot be renamed, removed or moved, and it shows only while it holds
+///   something. Within each group, things stay in the order they were added.
+/// - "Unfiled", in any letter case, is never a section's name: typed as one it means no
+///   section, and a section by that name in a file is read as no section.
+/// - A section stays until it is removed, even while nothing is in it, so a section made in
+///   Edit Sections can be filled afterwards. The panel leaves out a section with nothing in it;
+///   Settings shows it, so things can be dragged into it.
 /// - Names are compared ignoring case, so "New Section…" with a name that is there already
 ///   moves the thing into that section rather than making a second one.
 public enum AppsMenuSections {
-    /// One run of things in the menu's display order, with its heading, or nil for the things
-    /// with no section.
-    public struct Group: Equatable, Sendable, Identifiable {
-        public let title: String?
-        public let things: [AppsMenuThing]
-        public var id: String { title.map { "section:\($0)" } ?? "no-section" }
+    /// The fixed label over the things in no section, once the menu has sections.
+    public static let unfiledTitle = "Unfiled"
 
-        public init(title: String?, things: [AppsMenuThing]) {
-            self.title = title
+    /// What a group shows over its things.
+    public enum Heading: Hashable, Sendable {
+        /// No heading: the menu has no sections, or a search shows its matches.
+        case none
+        /// A section, by its name.
+        case section(String)
+        /// The things in no section, last.
+        case unfiled
+    }
+
+    /// One run of things in the menu's display order, with its heading.
+    public struct Group: Equatable, Sendable, Identifiable {
+        public let heading: Heading
+        public let things: [AppsMenuThing]
+
+        public init(heading: Heading, things: [AppsMenuThing]) {
+            self.heading = heading
             self.things = things
+        }
+
+        /// The words over the group, or nil for none.
+        public var title: String? {
+            switch heading {
+            case .none: nil
+            case .section(let name): name
+            case .unfiled: AppsMenuSections.unfiledTitle
+            }
+        }
+
+        public var id: String {
+            switch heading {
+            case .none: "no-heading"
+            case .section(let name): "section:\(name)"
+            case .unfiled: "unfiled"
+            }
+        }
+
+        /// Where a thing dropped on this group goes, or nil for a group under no heading.
+        public var dropTarget: AppsMenuDropTarget? {
+            switch heading {
+            case .none: nil
+            case .section(let name): .section(name)
+            case .unfiled: .unfiled
+            }
         }
     }
 
-    /// The groups to show: things with no section first, then each section in order.
-    public static func groups(_ contents: AppsMenuContents) -> [Group] {
-        var groups: [Group] = []
+    /// The groups to show: each section in order, then the things in no section under
+    /// "Unfiled". With no section to show, the things are one run under no heading.
+    ///
+    /// - Parameter includingEmptySections: true for Settings, which shows a section with nothing
+    ///   in it so things can be dragged there. The panel leaves such a section out.
+    public static func groups(_ contents: AppsMenuContents, includingEmptySections: Bool = false) -> [Group] {
         let loose = contents.things.filter { $0.section == nil }
-        if !loose.isEmpty { groups.append(Group(title: nil, things: loose)) }
+        var groups: [Group] = []
         for section in contents.sections {
             let things = contents.things.filter { $0.section == section }
-            if !things.isEmpty { groups.append(Group(title: section, things: things)) }
+            if !things.isEmpty || includingEmptySections { groups.append(Group(heading: .section(section), things: things)) }
         }
+        guard !groups.isEmpty else {
+            return loose.isEmpty ? [] : [Group(heading: .none, things: loose)]
+        }
+        if !loose.isEmpty { groups.append(Group(heading: .unfiled, things: loose)) }
         return groups
     }
 
@@ -46,21 +96,34 @@ public enum AppsMenuSections {
     public static func shown(_ contents: AppsMenuContents, query: String) -> [Group] {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return groups(contents) }
         let matches = AppsMenuFilter.matches(displayOrder(contents), query: query)
-        return matches.isEmpty ? [] : [Group(title: nil, things: matches)]
+        return matches.isEmpty ? [] : [Group(heading: .none, things: matches)]
     }
 
-    /// A section name as typed, trimmed, or nil for one that is blank.
+    /// Whether a typed name is "Unfiled", in any letter case, which is never a section's name.
+    public static func isUnfiled(_ name: String) -> Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).compare(unfiledTitle, options: [.caseInsensitive]) == .orderedSame
+    }
+
+    /// A section name as typed, trimmed, or nil for one that is blank or is "Unfiled".
     public static func cleaned(_ name: String?) -> String? {
-        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty,
+              !isUnfiled(trimmed)
+        else { return nil }
         return trimmed
     }
 
-    /// The sections, in the order they were made, without any no thing is in, without repeats,
-    /// and with any section a thing names but the list lacks added at the end.
+    /// Why a typed name cannot be used, in plain words, or nil for one that can.
+    public static func problem(withName name: String) -> String? {
+        isUnfiled(name) ? "“\(unfiledTitle)” is kept for things in no section." : nil
+    }
+
+    /// The sections in the person's order, once each, without blank names or "Unfiled", and
+    /// with any section a thing names but the list lacks added at the end. A section with
+    /// nothing in it stays.
     public static func normalized(sections: [String], things: [AppsMenuThing]) -> [String] {
-        let used = Set(things.compactMap(\.section))
         var result: [String] = []
-        for name in sections where used.contains(name) && !result.contains(name) {
+        for name in sections {
+            guard let name = cleaned(name), !result.contains(name) else { continue }
             result.append(name)
         }
         for name in things.compactMap(\.section) where !result.contains(name) {
@@ -71,7 +134,52 @@ public enum AppsMenuSections {
 
     /// The existing section a typed name means, ignoring case, or nil.
     public static func existing(_ name: String, in contents: AppsMenuContents) -> String? {
-        contents.sections.first { $0.compare(name, options: [.caseInsensitive]) == .orderedSame }
+        existing(name, in: contents.sections)
+    }
+
+    static func existing(_ name: String, in sections: [String]) -> String? {
+        sections.first { $0.compare(name, options: [.caseInsensitive]) == .orderedSame }
+    }
+
+    /// A name for a new section that no section has yet: "New Section", then "New Section 2"
+    /// and on.
+    public static func newSectionName(in contents: AppsMenuContents) -> String {
+        let base = "New Section"
+        if existing(base, in: contents) == nil { return base }
+        var number = 2
+        while existing("\(base) \(number)", in: contents) != nil { number += 1 }
+        return "\(base) \(number)"
+    }
+}
+
+/// Where a thing is dropped in Settings: on a section, or on "Unfiled".
+public enum AppsMenuDropTarget: Hashable, Sendable {
+    case section(String)
+    case unfiled
+}
+
+/// What dropping a thing on a section does in Settings. Dragging moves a thing between
+/// sections; it never reorders things, which keep the order they were added in.
+public enum AppsMenuSectionDrop {
+    public enum Outcome: Equatable, Sendable {
+        /// Nothing changes: the menu has no sections, the thing or section is not there, or the
+        /// thing is in that section already.
+        case nothing
+        /// The thing moves into the section, or out of every section for nil.
+        case move(toSection: String?)
+    }
+
+    public static func outcome(of id: UUID, onto target: AppsMenuDropTarget, in contents: AppsMenuContents) -> Outcome {
+        guard !contents.sections.isEmpty, let thing = contents.things.first(where: { $0.id == id }) else { return .nothing }
+        let destination: String?
+        switch target {
+        case .unfiled:
+            destination = nil
+        case .section(let name):
+            guard contents.sections.contains(name) else { return .nothing }
+            destination = name
+        }
+        return thing.section == destination ? .nothing : .move(toSection: destination)
     }
 }
 
@@ -97,7 +205,7 @@ extension AppsMenuContents {
 
     /// Moves a thing into a section, or out of every section for nil. A name that matches an
     /// existing section, ignoring case, is that section; a new name makes a new section, last.
-    /// A blank name is no section.
+    /// A blank name, or "Unfiled", is no section. The section it leaves stays, even when empty.
     public mutating func move(_ id: UUID, toSection name: String?) {
         let target = AppsMenuSections.cleaned(name).map { AppsMenuSections.existing($0, in: self) ?? $0 }
         update { things, sections in
@@ -108,8 +216,8 @@ extension AppsMenuContents {
     }
 
     /// Renames a section, keeping its place. A name that matches another section, ignoring
-    /// case, joins the two, in the place of the one that was there. A blank name changes
-    /// nothing.
+    /// case, joins the two, in the place of the one that was there. A blank name, or
+    /// "Unfiled", changes nothing.
     public mutating func renameSection(_ old: String, to new: String) {
         guard let cleaned = AppsMenuSections.cleaned(new), sections.contains(old) else { return }
         let other = sections.first { $0 != old && $0.compare(cleaned, options: [.caseInsensitive]) == .orderedSame }
@@ -118,17 +226,65 @@ extension AppsMenuContents {
             for index in things.indices where things[index].section == old {
                 things[index].section = target
             }
-            if other == nil, let place = sections.firstIndex(of: old) { sections[place] = target }
+            if other == nil, let place = sections.firstIndex(of: old) {
+                sections[place] = target
+            } else {
+                sections.removeAll { $0 == old }
+            }
         }
     }
 
-    /// Removes a section and keeps its things, now in no section.
+    /// Removes a section and keeps its things, now in no section, under "Unfiled".
     public mutating func removeSection(_ name: String) {
-        update { things, _ in
+        update { things, sections in
             for index in things.indices where things[index].section == name {
                 things[index].section = nil
             }
+            sections.removeAll { $0 == name }
         }
+    }
+
+    /// Makes a section, last, with nothing in it yet. A name that matches an existing section,
+    /// ignoring case, makes nothing. Returns the section's name, or nil for a blank name or
+    /// "Unfiled".
+    @discardableResult
+    public mutating func addSection(_ name: String) -> String? {
+        guard let cleaned = AppsMenuSections.cleaned(name) else { return nil }
+        if let existing = AppsMenuSections.existing(cleaned, in: self) { return existing }
+        update { _, sections in sections.append(cleaned) }
+        return cleaned
+    }
+
+    /// Puts the sections at `offsets` before the section at `destination`, as a list's drag to
+    /// reorder reports it: `destination` counts the sections before the move.
+    public mutating func moveSections(fromOffsets offsets: IndexSet, toOffset destination: Int) {
+        let valid = offsets.filter { sections.indices.contains($0) }
+        guard !valid.isEmpty else { return }
+        update { _, sections in
+            let moving = valid.map { sections[$0] }
+            let before = valid.filter { $0 < destination }.count
+            for index in valid.sorted(by: >) { sections.remove(at: index) }
+            let target = min(max(destination - before, 0), sections.count)
+            sections.insert(contentsOf: moving, at: target)
+        }
+    }
+
+    /// Moves a section one place up (-1) or down (+1), as the keyboard does in Edit Sections.
+    /// At the top or the bottom it stays.
+    public mutating func moveSection(_ name: String, by step: Int) {
+        guard let index = sections.firstIndex(of: name) else { return }
+        let target = index + step
+        guard sections.indices.contains(target) else { return }
+        moveSections(fromOffsets: [index], toOffset: step > 0 ? target + 1 : target)
+    }
+
+    /// Moves a thing as dropping it on `target` in Settings does. See `AppsMenuSectionDrop`.
+    /// True when it moved.
+    @discardableResult
+    public mutating func drop(_ id: UUID, onto target: AppsMenuDropTarget) -> Bool {
+        guard case .move(let section) = AppsMenuSectionDrop.outcome(of: id, onto: target, in: self) else { return false }
+        move(id, toSection: section)
+        return true
     }
 
     /// Whether the app at `path`, or with `bundleIdentifier`, is in the menu.

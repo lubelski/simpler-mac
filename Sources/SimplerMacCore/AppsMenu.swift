@@ -278,9 +278,10 @@ public enum SystemSettingsPage: String, Codable, Sendable, CaseIterable, Identif
 /// Everything the Apps Menu keeps: how the panel shows its things, and the things, in the order
 /// they were added. One JSON file, which Settings writes and the panel reads each time it opens.
 ///
-/// The things are kept in the order they were added, and the sections in the order they were
-/// made. A section exists while a thing is in it: every change goes through this type, which
-/// drops a section left empty. See `AppsMenuSections` for the changes and the grouping.
+/// The things are kept in the order they were added, and the sections in the person's order. A
+/// section stays until it is removed, even with nothing in it. Every change goes through this
+/// type, which keeps the list of sections true to the things. See `AppsMenuSections` for the
+/// changes and the grouping.
 public struct AppsMenuContents: Equatable, Sendable {
     public var layout: AppsMenuLayout
     public private(set) var sections: [String]
@@ -420,6 +421,12 @@ public enum AppsMenuWords {
 
     /// The Settings page's line where the things would be.
     public static let settingsEmpty = "Nothing is in the Apps Menu yet. Add an app, a web page or a page of System Settings with the button below."
+
+    /// Where a section with nothing in it would show its things, in Settings.
+    public static let emptySection = "Nothing here yet. Drag a thing here to move it in."
+
+    /// The one line in Edit Sections about removing a section.
+    public static let removingASection = "Removing a section moves its things to Unfiled."
 
     /// The help under the things in Settings.
     public static let settingsHelp = "Right-click a thing to change or remove it."

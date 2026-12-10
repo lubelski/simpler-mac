@@ -72,10 +72,45 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
         #expect(contents.sections == ["Everyday"])
     }
 
-    @Test func theSectionListKeepsOnlySectionsInUseOnceEach() {
+    @Test func theSectionListKeepsEachSectionOnceAndAddsOnesAThingNames() {
         let contents = AppsMenuContents(
-            sections: ["Gone", "B", "A", "B"], things: [app("x", "A", id: 1), app("y", "B", id: 2), app("z", "C", id: 3)])
-        #expect(contents.sections == ["B", "A", "C"])
+            sections: ["Empty", "B", "A", "B", "  "], things: [app("x", "A", id: 1), app("y", "B", id: 2), app("z", "C", id: 3)])
+        #expect(contents.sections == ["Empty", "B", "A", "C"])
+    }
+
+    /// A file as the released version wrote it, with things in no section first in the file,
+    /// reads the same: the file's shape did not change, only where Unfiled shows.
+    @Test func aFileFromTheReleasedVersionReadsTheSame() throws {
+        let json = """
+            {"version": 1, "layout": "grid", "sections": ["Everyday"], "things": [
+              {"id": "00000000-0000-0000-0000-000000000001", "name": "Calculator", "kind": "app",
+               "app": {"path": "/System/Applications/Calculator.app"}},
+              {"id": "00000000-0000-0000-0000-000000000002", "name": "Mail", "kind": "app", "section": "Everyday",
+               "app": {"path": "/System/Applications/Mail.app"}}
+            ]}
+            """
+        let contents = AppsMenuContents.decoded(from: Data(json.utf8))
+        #expect(contents.sections == ["Everyday"])
+        #expect(contents.things.map(\.section) == [nil, "Everyday"])
+        #expect(AppsMenuContents.decoded(from: try contents.encoded()) == contents)
+        #expect(AppsMenuSections.groups(contents).map(\.title) == ["Everyday", "Unfiled"])
+    }
+
+    /// "Unfiled" is never a section: a section by that name in a file, in any case, reads as no
+    /// section, and its things show under the one "Unfiled".
+    @Test func aSectionNamedUnfiledInAFileReadsAsNoSection() {
+        let json = """
+            {"layout": "grid", "sections": ["unfiled", "Everyday"], "things": [
+              {"id": "00000000-0000-0000-0000-000000000001", "name": "Calculator", "kind": "app", "section": "UNFILED",
+               "app": {"path": "/System/Applications/Calculator.app"}},
+              {"id": "00000000-0000-0000-0000-000000000002", "name": "Mail", "kind": "app", "section": "Everyday",
+               "app": {"path": "/System/Applications/Mail.app"}}
+            ]}
+            """
+        let contents = AppsMenuContents.decoded(from: Data(json.utf8))
+        #expect(contents.sections == ["Everyday"])
+        #expect(contents.things[0].section == nil)
+        #expect(AppsMenuSections.groups(contents).map(\.heading) == [.section("Everyday"), .unfiled])
     }
 }
 
@@ -87,17 +122,39 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
                      app("Notes", "Everyday", id: 4)])
     }
 
-    @Test func thingsWithNoSectionComeFirstThenEachSectionInTheOrderMade() {
+    @Test func eachSectionInOrderThenThingsWithNoSectionLastUnderUnfiled() {
         let groups = AppsMenuSections.groups(sample)
-        #expect(groups.map(\.title) == [nil, "Everyday", "On the web"])
-        #expect(groups.map { $0.things.map(\.name) } == [["Calculator"], ["Mail", "Notes"], ["Bank"]])
-        #expect(AppsMenuSections.displayOrder(sample).map(\.name) == ["Calculator", "Mail", "Notes", "Bank"])
+        #expect(groups.map(\.title) == ["Everyday", "On the web", "Unfiled"])
+        #expect(groups.map(\.heading) == [.section("Everyday"), .section("On the web"), .unfiled])
+        #expect(groups.map { $0.things.map(\.name) } == [["Mail", "Notes"], ["Bank"], ["Calculator"]])
+        #expect(AppsMenuSections.displayOrder(sample).map(\.name) == ["Mail", "Notes", "Bank", "Calculator"])
+        #expect(groups.map(\.dropTarget) == [.section("Everyday"), .section("On the web"), .unfiled])
     }
 
     @Test func aMenuWithNoSectionsIsOneRunWithNoHeading() {
         let contents = AppsMenuContents(things: [app("Mail", id: 1), app("Notes", id: 2)])
-        #expect(AppsMenuSections.groups(contents) == [AppsMenuSections.Group(title: nil, things: contents.things)])
+        #expect(AppsMenuSections.groups(contents) == [AppsMenuSections.Group(heading: .none, things: contents.things)])
+        #expect(AppsMenuSections.groups(contents)[0].title == nil)
+        #expect(AppsMenuSections.groups(contents)[0].dropTarget == nil)
         #expect(AppsMenuSections.groups(.empty).isEmpty)
+    }
+
+    /// Unfiled shows only while it holds something.
+    @Test func noUnfiledHeadingWhileEveryThingIsInASection() {
+        let contents = AppsMenuContents(sections: ["A"], things: [app("Mail", "A", id: 1)])
+        #expect(AppsMenuSections.groups(contents).map(\.title) == ["A"])
+    }
+
+    /// The panel leaves out a section with nothing in it, and with no other section shows no
+    /// headings; Settings shows it, so a thing can be dragged into it.
+    @Test func anEmptySectionShowsInSettingsOnly() {
+        let contents = AppsMenuContents(sections: ["Empty"], things: [app("Mail", id: 1)])
+        #expect(AppsMenuSections.groups(contents).map(\.heading) == [.none])
+        #expect(AppsMenuSections.groups(contents, includingEmptySections: true).map(\.heading) == [.section("Empty"), .unfiled])
+        let two = AppsMenuContents(sections: ["Empty", "A"], things: [app("Mail", id: 1), app("Notes", "A", id: 2)])
+        #expect(AppsMenuSections.groups(two).map(\.title) == ["A", "Unfiled"])
+        #expect(AppsMenuSections.groups(two, includingEmptySections: true).map(\.title) == ["Empty", "A", "Unfiled"])
+        #expect(AppsMenuSections.groups(AppsMenuContents(sections: ["Empty"]), includingEmptySections: true).map(\.title) == ["Empty"])
     }
 
     @Test func movingToANewSectionMakesItLast() {
@@ -114,16 +171,33 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
         #expect(contents.things[1].section == "Everyday")
     }
 
-    @Test func anEmptiedSectionGoesAway() {
+    /// A section stays until it is removed, so one emptied by a move or a drag can be filled
+    /// again.
+    @Test func anEmptiedSectionStays() {
         var contents = sample
         contents.move(contents.things[2].id, toSection: nil)
-        #expect(contents.sections == ["Everyday"])
+        #expect(contents.sections == ["Everyday", "On the web"])
         #expect(contents.things[2].section == nil)
-        // A blank name is no section.
+        // A blank name, or "Unfiled", is no section.
         contents.move(contents.things[0].id, toSection: "   ")
         #expect(contents.things[0].section == nil)
-        contents.remove(contents.things[3].id)
-        #expect(contents.sections.isEmpty)
+        contents.move(contents.things[3].id, toSection: "unfiled")
+        #expect(contents.things[3].section == nil)
+        #expect(contents.sections == ["Everyday", "On the web"])
+        #expect(!AppsMenuSections.groups(contents).contains { $0.heading == .section("Unfiled") })
+    }
+
+    @Test func unfiledIsNeverASectionsName() {
+        #expect(AppsMenuSections.cleaned("Unfiled") == nil)
+        #expect(AppsMenuSections.cleaned("  uNFILED ") == nil)
+        #expect(AppsMenuSections.cleaned("Unfiled things") == "Unfiled things")
+        #expect(AppsMenuSections.problem(withName: "unfiled") != nil)
+        #expect(AppsMenuSections.problem(withName: "Everyday") == nil)
+        var contents = sample
+        let result1 = contents.addSection("UNFILED")
+        #expect(result1 == nil)
+        contents.renameSection("Everyday", to: "Unfiled")
+        #expect(contents.sections == ["Everyday", "On the web"])
     }
 
     @Test func renamingKeepsTheSectionsPlace() {
@@ -139,6 +213,10 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
         var contents = sample
         contents.renameSection("On the web", to: "EVERYDAY")
         #expect(contents.sections == ["Everyday"])
+        // An empty section joins another the same way.
+        var withEmpty = AppsMenuContents(sections: ["A", "B"], things: [app("Mail", "A", id: 1)])
+        withEmpty.renameSection("B", to: "a")
+        #expect(withEmpty.sections == ["A"])
         #expect(contents.things.compactMap(\.section) == ["Everyday", "Everyday", "Everyday"])
     }
 
@@ -147,7 +225,58 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
         contents.removeSection("Everyday")
         #expect(contents.things.count == 4)
         #expect(contents.sections == ["On the web"])
-        #expect(AppsMenuSections.groups(contents).first?.things.map(\.name) == ["Mail", "Calculator", "Notes"])
+        #expect(AppsMenuSections.groups(contents).last?.title == "Unfiled")
+        #expect(AppsMenuSections.groups(contents).last?.things.map(\.name) == ["Mail", "Calculator", "Notes"])
+        // An empty section is removed too.
+        var empty = AppsMenuContents(sections: ["A"])
+        empty.removeSection("A")
+        #expect(empty.sections.isEmpty)
+    }
+
+    @Test func addingASectionPutsItLastWithNothingInIt() {
+        var contents = sample
+        let result2 = contents.addSection("  Family ")
+        #expect(result2 == "Family")
+        #expect(contents.sections == ["Everyday", "On the web", "Family"])
+        // A name that is there already, ignoring case, makes nothing.
+        let result3 = contents.addSection("family")
+        #expect(result3 == "Family")
+        let result4 = contents.addSection("  ")
+        #expect(result4 == nil)
+        #expect(contents.sections == ["Everyday", "On the web", "Family"])
+        #expect(AppsMenuSections.newSectionName(in: contents) == "New Section")
+        contents.addSection("New Section")
+        contents.addSection("new section 2")
+        #expect(AppsMenuSections.newSectionName(in: contents) == "New Section 3")
+    }
+
+    @Test func sectionsCanBePutInOrder() {
+        var contents = AppsMenuContents(sections: ["A", "B", "C", "D"])
+        // As a list's drag reports it: the destination counts the rows before the move.
+        contents.moveSections(fromOffsets: [0], toOffset: 4)
+        #expect(contents.sections == ["B", "C", "D", "A"])
+        contents.moveSections(fromOffsets: [3], toOffset: 0)
+        #expect(contents.sections == ["A", "B", "C", "D"])
+        contents.moveSections(fromOffsets: [1, 2], toOffset: 4)
+        #expect(contents.sections == ["A", "D", "B", "C"])
+        contents.moveSections(fromOffsets: [9], toOffset: 0)
+        #expect(contents.sections == ["A", "D", "B", "C"])
+        // The keyboard moves the selected one a place at a time, and stops at either end.
+        contents.moveSection("A", by: -1)
+        #expect(contents.sections == ["A", "D", "B", "C"])
+        contents.moveSection("A", by: 1)
+        #expect(contents.sections == ["D", "A", "B", "C"])
+        contents.moveSection("C", by: -1)
+        #expect(contents.sections == ["D", "A", "C", "B"])
+        contents.moveSection("B", by: 1)
+        #expect(contents.sections == ["D", "A", "C", "B"])
+    }
+
+    @Test func theNewOrderIsWhatThePanelShows() {
+        var contents = sample
+        contents.moveSections(fromOffsets: [1], toOffset: 0)
+        #expect(AppsMenuSections.groups(contents).map(\.title) == ["On the web", "Everyday", "Unfiled"])
+        #expect(AppsMenuSections.displayOrder(contents).map(\.name) == ["Bank", "Mail", "Notes", "Calculator"])
     }
 
     @Test func changingAThingKeepsItsSection() {
@@ -164,7 +293,7 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
         var contents = sample
         contents.add([app("Maps", id: 9)])
         #expect(contents.things.last?.name == "Maps")
-        #expect(AppsMenuSections.groups(contents).first?.things.map(\.name) == ["Calculator", "Maps"])
+        #expect(AppsMenuSections.groups(contents).last?.things.map(\.name) == ["Calculator", "Maps"])
     }
 
     @Test func aSearchShowsItsMatchesAsOneRunWithNoHeadings() {
@@ -172,9 +301,9 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
         #expect(shown.count == 1)
         #expect(shown[0].title == nil)
         // In the order the panel shows things, not the order they were added.
-        #expect(shown[0].things.map(\.name) == ["Calculator", "Mail", "Bank"])
+        #expect(shown[0].things.map(\.name) == ["Mail", "Bank", "Calculator"])
         #expect(AppsMenuSections.shown(sample, query: "zoom").isEmpty)
-        #expect(AppsMenuSections.shown(sample, query: " ").map(\.title) == [nil, "Everyday", "On the web"])
+        #expect(AppsMenuSections.shown(sample, query: " ").map(\.title) == ["Everyday", "On the web", "Unfiled"])
     }
 
     @Test func whatIsInTheMenuAlready() {
@@ -188,6 +317,103 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
         #expect(!contents.containsApp(path: "/System/Applications/Notes.app", bundleIdentifier: "com.apple.Notes"))
         #expect(contents.containsSettingsPage("com.apple.wifi-settings-extension"))
         #expect(!contents.containsSettingsPage("com.apple.Sound-Settings.extension"))
+    }
+}
+
+@Suite struct AppsMenuSectionDropTests {
+    private var sample: AppsMenuContents {
+        AppsMenuContents(
+            sections: ["Everyday", "On the web", "Empty"],
+            things: [app("Mail", "Everyday", id: 1), app("Calculator", id: 2), app("Bank", "On the web", id: 3)])
+    }
+    private func id(_ number: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", number))! }
+
+    @Test func aThingDroppedOnAnotherSectionMovesThere() {
+        #expect(AppsMenuSectionDrop.outcome(of: id(1), onto: .section("On the web"), in: sample) == .move(toSection: "On the web"))
+        #expect(AppsMenuSectionDrop.outcome(of: id(2), onto: .section("Empty"), in: sample) == .move(toSection: "Empty"))
+        var contents = sample
+        let moved = contents.drop(id(1), onto: .section("Empty"))
+        #expect(moved)
+        #expect(contents.things.map(\.section) == ["Empty", nil, "On the web"])
+        // It keeps its place in the order things were added: dragging does not reorder.
+        #expect(contents.things.map(\.name) == ["Mail", "Calculator", "Bank"])
+        // The section it left stays.
+        #expect(contents.sections == ["Everyday", "On the web", "Empty"])
+    }
+
+    @Test func aThingDroppedOnUnfiledLeavesItsSection() {
+        #expect(AppsMenuSectionDrop.outcome(of: id(3), onto: .unfiled, in: sample) == .move(toSection: nil))
+        var contents = sample
+        let result5 = contents.drop(id(3), onto: .unfiled)
+        #expect(result5)
+        #expect(contents.things[2].section == nil)
+    }
+
+    @Test func aDropThatChangesNothingDoesNothing() {
+        // Onto its own section, or Unfiled for a thing in none.
+        #expect(AppsMenuSectionDrop.outcome(of: id(1), onto: .section("Everyday"), in: sample) == .nothing)
+        #expect(AppsMenuSectionDrop.outcome(of: id(2), onto: .unfiled, in: sample) == .nothing)
+        // A thing or a section that is not there.
+        #expect(AppsMenuSectionDrop.outcome(of: id(9), onto: .section("Everyday"), in: sample) == .nothing)
+        #expect(AppsMenuSectionDrop.outcome(of: id(1), onto: .section("Gone"), in: sample) == .nothing)
+        // A menu with no sections.
+        let plain = AppsMenuContents(things: [app("Mail", id: 1)])
+        #expect(AppsMenuSectionDrop.outcome(of: id(1), onto: .unfiled, in: plain) == .nothing)
+        var contents = plain
+        let moved = contents.drop(id(1), onto: .section("Everyday"))
+        #expect(!moved)
+        #expect(contents == plain)
+    }
+}
+
+@Suite struct AppsMenuGridNameTests {
+    /// Every letter 10 points wide, and "…" too, so widths are easy to read.
+    private func measure(_ text: String) -> CGFloat { CGFloat(text.count * 10) }
+    private func lines(_ name: String, _ width: CGFloat = 100) -> AppsMenuGridName.Lines {
+        AppsMenuGridName.lines(name, width: width, measure: measure)
+    }
+
+    @Test func aNameThatFitsIsOneLine() {
+        #expect(lines("Mail") == .init(lines: ["Mail"], isCut: false))
+        #expect(lines("Calculator") == .init(lines: ["Calculator"], isCut: false))
+    }
+
+    @Test func aLongerNameBreaksBetweenWords() {
+        #expect(lines("Visual Studio Code", 120) == .init(lines: ["Visual", "Studio Code"], isCut: false))
+        #expect(lines("Google Chrome") == .init(lines: ["Google", "Chrome"], isCut: false))
+        // At the last break where the first line still fits.
+        #expect(lines("Sam Lee Note Pad") == .init(lines: ["Sam Lee", "Note Pad"], isCut: false))
+        #expect(lines("Printers & Scanners", 120) == .init(lines: ["Printers &", "Scanners"], isCut: false))
+    }
+
+    /// The Finder's way: the cut is in the middle of the second line, so the end of the name
+    /// stays.
+    @Test func aNameTooLongForTwoLinesIsCutInTheMiddleOfTheSecond() {
+        let result = lines("Microsoft Remote Desktop Beta")
+        #expect(result.isCut)
+        #expect(result.lines.count == 2)
+        #expect(result.lines[0] == "Microsoft")
+        #expect(result.lines[1] == "Remot…Beta")
+        #expect(result.lines[1].hasSuffix("Beta"))
+        #expect(result.lines.allSatisfy { measure($0) <= 100 })
+        #expect(result.text == "Microsoft\nRemot…Beta")
+    }
+
+    @Test func aWordTooLongForALineBreaksInsideIt() {
+        #expect(lines("Supercalifragilistic") == .init(lines: ["Supercalif", "ragilistic"], isCut: false))
+        let long = lines("Supercalifragilisticexpialidocious")
+        #expect(long.isCut)
+        #expect(long.lines[0] == "Supercalif")
+        #expect(long.lines[1] == "ragi…cious")
+    }
+
+    @Test func blankNamesAndTinyWidthsStillGiveALine() {
+        #expect(lines("") == .init(lines: [""], isCut: false))
+        #expect(lines("  Mail  ") == .init(lines: ["Mail"], isCut: false))
+        let tiny = AppsMenuGridName.lines("Calendar", width: 5, measure: measure)
+        #expect(tiny.lines.count == 2)
+        #expect(tiny.lines[0] == "C")
+        #expect(tiny.isCut)
     }
 }
 
@@ -241,7 +467,8 @@ private func app(_ name: String, _ section: String? = nil, id: Int) -> AppsMenuT
         let many = AppsMenuPanelSize.size(groupSizes: [8, 8, 8], headings: 3, layout: .grid)
         #expect(many == AppsMenuPanelSize.size(count: 40, layout: .grid))
         let contents = AppsMenuContents(things: [app("Mail", "A", id: 1), app("Notes", id: 2)])
-        #expect(AppsMenuPanelSize.size(for: contents) == AppsMenuPanelSize.size(groupSizes: [1, 1], headings: 1, layout: .grid))
+        // Two headings: the section's, and "Unfiled" over the thing in none.
+        #expect(AppsMenuPanelSize.size(for: contents) == AppsMenuPanelSize.size(groupSizes: [1, 1], headings: 2, layout: .grid))
         #expect(AppsMenuPanelSize.size(for: .empty) == AppsMenuPanelSize.empty)
     }
 }
