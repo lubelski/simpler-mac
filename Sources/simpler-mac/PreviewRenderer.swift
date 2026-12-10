@@ -1,4 +1,5 @@
 import AppKit
+import AppsMenuKit
 import SimplerMacCore
 import SwiftUI
 
@@ -45,7 +46,8 @@ enum PreviewRenderer {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         func model(
-            trusted: Bool, off: Set<String> = [], on: Set<String> = [], asked: Bool = false, activity: [String] = []
+            trusted: Bool, off: Set<String> = [], on: Set<String> = [], asked: Bool = false, activity: [String] = [],
+            appsMenu: AppsMenuContents = AppsMenuSamples.page
         ) -> AppModel {
             defaults.removePersistentDomain(forName: suite)
             let simplifications: [any Simplification] = SimplificationRegistry.all.map { type in
@@ -62,7 +64,9 @@ enum PreviewRenderer {
             for (offset, text) in activity.enumerated() {
                 log.record(text, at: start.addingTimeInterval(Double(offset) * 95))
             }
-            return AppModel(simplifications: controller, log: log, updater: .unavailable())
+            return AppModel(
+                simplifications: controller, log: log, updater: .unavailable(),
+                appsMenu: AppsMenuLibrary(previewContents: appsMenu))
         }
 
         var written: [URL] = []
@@ -82,9 +86,9 @@ enum PreviewRenderer {
 
         let looks: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
         let fullscreen = BlockFullscreenSimplification.info.id
-        // A mix of switches: two of the settings on, two off.
+        // A mix of switches: the Apps Menu and two of the settings on, two off.
         let mixed: Set<String> = [
-            DesktopClickKeepsWindowsSimplification.info.id, TurnOffScreenCornersSimplification.info.id,
+            AppsMenu.id, DesktopClickKeepsWindowsSimplification.info.id, TurnOffScreenCornersSimplification.info.id,
         ]
 
         // The menu panel's one line in each of its forms: before access is allowed (one
@@ -130,6 +134,12 @@ enum PreviewRenderer {
             ("settings-simplification-\(fullscreen)-needs-permission", .simplification(fullscreen),
              model(trusted: false, on: mixed), looks),
             ("settings-debugging-mixed", .debugging, model(trusted: false, on: mixed), [("light", .aqua)]),
+            // The Apps Menu's page opened as a list, as the panel is set to, and with nothing in
+            // the menu. Its grid, light and dark, is settings-simplification-apps-menu above.
+            ("settings-simplification-\(AppsMenu.id)-list", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageAsList), [("light", .aqua)]),
+            ("settings-simplification-\(AppsMenu.id)-empty", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: .empty), [("light", .aqua)]),
             ("settings-debugging", .debugging, model(trusted: true, activity: sample), looks),
         ]
         func saveSettings(_ name: String, _ section: SettingsSection, _ settingsModel: AppModel,
@@ -149,7 +159,7 @@ enum PreviewRenderer {
         // pictures, and the fixed pages at the smallest size.
         let large = CGSize(width: 1200, height: 860)
         let corners = TurnOffScreenCornersSimplification.info.id
-        for id in [fullscreen, corners] {
+        for id in [AppsMenu.id, fullscreen, corners] {
             saveSettings("settings-window-minimum-\(id)", .simplification(id), mixedModel, looks,
                          size: SettingsRootView.minimumSize)
             saveSettings("settings-window-large-\(id)", .simplification(id), mixedModel, looks, size: large)
@@ -210,6 +220,29 @@ enum PreviewRenderer {
                 .padding(28)
                 .background(Color.primary.opacity(0.08)),
             size: nil, defaults: defaults, appearance: .aqua))
+
+        // The Apps Menu's panel, as it opens from the Dock: a grid, a list, filtered by a
+        // search, with nothing matching, and with nothing in the menu. On a plain backdrop,
+        // since it floats over whatever is behind it.
+        let panelStates: [(String, AppsMenuContents, String, [(String, NSAppearance.Name)])] = [
+            ("grid", AppsMenuSamples.panel, "", looks),
+            ("list", AppsMenuSamples.panelAsList, "", [("light", .aqua)]),
+            ("filtered", AppsMenuSamples.panel, "ba", [("light", .aqua)]),
+            ("nothing-matches", AppsMenuSamples.panel, "zoom", [("light", .aqua)]),
+            ("empty", .empty, "", [("light", .aqua)]),
+        ]
+        for (name, contents, query, styles) in panelStates {
+            for (look, appearance) in styles {
+                save("apps-menu-panel-\(name)-\(look)", window(
+                    AppsMenuPanelView(
+                        contents: contents, storage: .inMemory, query: query, focusesSearch: false,
+                        open: { _ in }, close: {})
+                        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+                        .padding(28)
+                        .background(Color.primary.opacity(0.08)),
+                    size: nil, defaults: defaults, appearance: appearance))
+            }
+        }
 
         // The menu bar item on and off, on a light and a dark bar.
         save("menubar-icon", image(MenuBarIconStrip(), size: CGSize(width: 520, height: 120)))
@@ -299,4 +332,39 @@ private struct MenuBarIconStrip: View {
         }
         .foregroundStyle(ink)
     }
+}
+
+/// Placeholder things for the Apps Menu's renders: apps that come with macOS, two web pages at
+/// example.com addresses, and two pages of System Settings. The web pages have no picture, so
+/// they show their first letter on a plain tile.
+@MainActor
+enum AppsMenuSamples {
+    private static func app(_ name: String, _ id: String) -> AppsMenuThing {
+        AppsMenuThing(name: name, kind: .app(.init(path: "/System/Applications/\(name).app", bundleIdentifier: id)))
+    }
+
+    private static func web(_ name: String, _ path: String) -> AppsMenuThing {
+        AppsMenuThing(name: name, kind: .webPage(.init(
+            address: "https://example.com/\(path)", browserBundleIdentifier: "com.apple.Safari", browserName: "Safari")))
+    }
+
+    private static func settings(_ page: SystemSettingsPage) -> AppsMenuThing {
+        AppsMenuThing(name: page.menuName, kind: .settingsPage(page))
+    }
+
+    static let page = AppsMenuContents(layout: .grid, things: [
+        app("Mail", "com.apple.mail"), app("Calendar", "com.apple.iCal"), web("Bank", "bank"), web("Doctor", "doctor"),
+        settings(.wifi), settings(.printersAndScanners),
+    ])
+
+    static var pageAsList: AppsMenuContents { AppsMenuContents(layout: .list, things: page.things) }
+
+    static let panel = AppsMenuContents(layout: .grid, things: [
+        app("Mail", "com.apple.mail"), app("Photos", "com.apple.Photos"), app("Messages", "com.apple.MobileSMS"),
+        app("FaceTime", "com.apple.FaceTime"), app("Calendar", "com.apple.iCal"), app("Notes", "com.apple.Notes"),
+        web("Bank", "bank"), web("Doctor", "doctor"), app("Weather", "com.apple.weather"), app("Maps", "com.apple.Maps"),
+        settings(.wifi), settings(.printersAndScanners),
+    ])
+
+    static var panelAsList: AppsMenuContents { AppsMenuContents(layout: .list, things: panel.things) }
 }

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Redraws the app icon, Resources/AppIcon.icon, from
-# Sources/SimplerMacCore/AppIconDrawing.swift, and the picture of it in docs/icon.png.
+# Sources/SimplerMacCore/AppIconDrawing.swift, and the picture of it in docs/icon.png. Also
+# redraws the Apps Menu's icon, Resources/AppsMenuIcon.icon, from AppsMenuIconDrawing in the
+# same file, and its picture in docs/apps-menu-icon.png.
 # Run it after changing the drawing. bundle.sh compiles the icon itself. It writes files only
 # and launches nothing.
 #
@@ -44,11 +46,16 @@ fi
 
 "$WORK/render-icon" Resources/AppIcon.icon "$@"
 
+"$WORK/render-icon" --apps-menu Resources/AppsMenuIcon.icon
+
 mkdir -p docs
 if [[ -x "$ICTOOL" ]]; then
   "$ICTOOL" Resources/AppIcon.icon --export-image --output-file docs/icon.png \
     --platform macOS --rendition Default --width 256 --height 256 --scale 2 >/dev/null
   echo "Drew docs/icon.png"
+  "$ICTOOL" Resources/AppsMenuIcon.icon --export-image --output-file docs/apps-menu-icon.png \
+    --platform macOS --rendition Default --width 256 --height 256 --scale 2 >/dev/null
+  echo "Drew docs/apps-menu-icon.png"
 else
   echo "warning: Icon Composer's ictool is not in this Xcode, so docs/icon.png is unchanged" >&2
 fi

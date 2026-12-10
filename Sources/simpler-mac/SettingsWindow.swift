@@ -193,7 +193,7 @@ struct SettingsRootView: View {
         case .systemAccess: SystemAccessSettingsView(controller: model.simplifications, helper: model.accessHelper)
         case .simplification(let id):
             if let info = model.simplifications.infos.first(where: { $0.id == id }) {
-                SimplificationPageView(info: info, controller: model.simplifications) {
+                SimplificationPageView(info: info, controller: model.simplifications, appsMenu: model.appsMenu) {
                     // Show Me How… leads into the guided grant, from the System Access page.
                     storedSection = SettingsSection.systemAccess.rawValue
                     model.accessHelper.start(showSettings: { openSettings() })
@@ -331,11 +331,14 @@ struct GeneralSettingsView: View {
 }
 
 /// One simplification's page: its icon, name and sentence beside its switch at the top, then
-/// what it changes in a few plain sentences, and a picture where one helps. System access has
-/// its own page, System Access.
+/// what it changes in a few plain sentences, and a picture where one helps. The Apps Menu's
+/// page has its list of things there instead. System access has its own page, System Access.
 struct SimplificationPageView: View {
     let info: SimplificationInfo
     let controller: SimplificationController
+    /// The Apps Menu's things, which its page lists under the switch in place of an
+    /// explanation.
+    let appsMenu: AppsMenuLibrary
     /// Opens the System Access page and starts the guided grant.
     let showSystemAccess: () -> Void
 
@@ -375,12 +378,16 @@ struct SimplificationPageView: View {
                     }
                 }
             }
-            Section {
-                Text(info.explanation)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let picture = info.picture {
-                    SimplificationPictureView(picture: picture)
-                        .padding(.vertical, 6)
+            if info.id == AppsMenu.id {
+                AppsMenuSettingsSections(library: appsMenu)
+            } else {
+                Section {
+                    Text(info.explanation)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let picture = info.picture {
+                        SimplificationPictureView(picture: picture)
+                            .padding(.vertical, 6)
+                    }
                 }
             }
         }
