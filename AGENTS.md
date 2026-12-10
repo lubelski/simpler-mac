@@ -17,6 +17,19 @@ Read `README.md` first for what the app is and how to build it.
 - A tweak is one kind of thing. Every tweak is a type that conforms to `Tweak`, has a name,
   one sentence, an on and off switch, and `start()` and `stop()`. The list holds only tweaks,
   and every row works the same way. Do not add a second kind of row.
+- The Apps Menu is a tweak with one exception: its page also holds the editor for its list
+  of things to open. It is still one row with one switch, and the switch is its whole setup:
+  on puts its icon in the Dock, off takes it out. The owner's words: "it can be just another
+  simplification. it doesn't disable anything in its own right, but it simplifies 'opening
+  the thing'" (owner's direction, 2026-12-09). It starts off, which is the session's
+  reading. Do not take it as leave to add other pages with editors.
+- The Apps Menu's panel cannot be edited: nothing in it is dragged, removed, renamed or
+  reordered. The owner's words: "they are _not_ editable from the menu itself. it has no
+  drag mechanics" (2026-12-09). Its search field filters the menu's own things and shows
+  nothing else from the Mac.
+- The Dock is written and restarted only when the person flips the Apps Menu's switch,
+  never at launch or on a timer. That is the session's rule, from a restart making the Dock
+  vanish for a moment.
 - To add a tweak: one file with the type, and one line in `TweakRegistry`. Its rules go in
   `SimplerMacCore` with tests, and its system calls stay in the app target.
 - A tweak's switch is on unless the person turned it off, so a tweak starts working as soon
