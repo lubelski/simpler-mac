@@ -144,6 +144,16 @@ enum PreviewRenderer {
              model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageWithSectionsAsList), [("light", .aqua)]),
             ("settings-simplification-\(AppsMenu.id)-empty", .simplification(AppsMenu.id),
              model(trusted: true, on: mixed, appsMenu: .empty), [("light", .aqua)]),
+            // Many things, so the things area fills the window's free height and scrolls, a
+            // section with nothing in it yet, long names on two lines, and Unfiled last.
+            ("settings-simplification-\(AppsMenu.id)-unfiled", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.withUnfiled), [("light", .aqua)]),
+            ("settings-simplification-\(AppsMenu.id)-unfiled-list", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.withUnfiledAsList), [("light", .aqua)]),
+            ("settings-simplification-\(AppsMenu.id)-many", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageWithMany), looks),
+            ("settings-simplification-\(AppsMenu.id)-many-list", .simplification(AppsMenu.id),
+             model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageWithManyAsList), [("light", .aqua)]),
             ("settings-debugging", .debugging, model(trusted: true, activity: sample), looks),
         ]
         func saveSettings(_ name: String, _ section: SettingsSection, _ settingsModel: AppModel,
@@ -168,6 +178,13 @@ enum PreviewRenderer {
                          size: SettingsRootView.minimumSize)
             saveSettings("settings-window-large-\(id)", .simplification(id), mixedModel, looks, size: large)
         }
+        // The Apps Menu's things in a large window take its free height.
+        saveSettings("settings-window-large-\(AppsMenu.id)-many", .simplification(AppsMenu.id),
+                     model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageWithMany), [("light", .aqua)],
+                     size: large)
+        saveSettings("settings-window-minimum-\(AppsMenu.id)-many", .simplification(AppsMenu.id),
+                     model(trusted: true, on: mixed, appsMenu: AppsMenuSamples.pageWithMany), [("light", .aqua)],
+                     size: SettingsRootView.minimumSize)
         for (name, section) in [("general", SettingsSection.general), ("system-access", .systemAccess), ("debugging", .debugging)] {
             saveSettings("settings-window-minimum-\(name)", section, model(trusted: true, activity: sample),
                          [("light", .aqua)], size: SettingsRootView.minimumSize)
@@ -238,6 +255,8 @@ enum PreviewRenderer {
             ("sections-grid", AppsMenuSamples.panelWithSections, "", nil, looks),
             ("sections-list", AppsMenuSamples.panelWithSectionsAsList, "", nil, [("light", .aqua)]),
             ("sections-filtered", AppsMenuSamples.panelWithSections, "e", nil, [("light", .aqua)]),
+            ("unfiled-grid", AppsMenuSamples.withUnfiled, "", nil, looks),
+            ("unfiled-list", AppsMenuSamples.withUnfiledAsList, "", nil, [("light", .aqua)]),
             ("empty", .empty, "", nil, [("light", .aqua)]),
         ]
         for (name, contents, query, highlighted, styles) in panelStates {
@@ -285,6 +304,16 @@ enum PreviewRenderer {
                 save("apps-menu-add-\(name)-\(look)", window(sheet, size: nil, defaults: defaults, appearance: appearance))
             }
         }
+
+        // Edit Sections, with sections that hold things, one with nothing yet, and Unfiled last.
+        for (look, appearance) in looks {
+            save("apps-menu-edit-sections-\(look)", window(
+                AppsMenuEditSectionsSheet(library: AppsMenuLibrary(previewContents: AppsMenuSamples.pageWithMany), done: {}),
+                size: nil, defaults: defaults, appearance: appearance))
+        }
+        save("apps-menu-edit-sections-none-light", window(
+            AppsMenuEditSectionsSheet(library: AppsMenuLibrary(previewContents: AppsMenuSamples.page), done: {}),
+            size: nil, defaults: defaults, appearance: .aqua))
 
         // The menu bar item on and off, on a light and a dark bar.
         save("menubar-icon", image(MenuBarIconStrip(), size: CGSize(width: 520, height: 120)))
@@ -398,22 +427,65 @@ enum AppsMenuSamples {
 
     private static let everyday = "Everyday", onTheWeb = "On the web", settingsSection = "Settings"
 
-    /// The panel with three sections, as drawn.
+    /// The panel with three sections, as drawn, and two things in none, which show last under
+    /// "Unfiled".
     static let panelWithSections = AppsMenuContents(
         layout: .grid, sections: [everyday, onTheWeb, settingsSection],
         things: [
+            app("Calculator", "com.apple.calculator"),
             app("Mail", "com.apple.mail", everyday), app("Photos", "com.apple.Photos", everyday),
             app("Messages", "com.apple.MobileSMS", everyday), app("FaceTime", "com.apple.FaceTime", everyday),
             app("Calendar", "com.apple.iCal", everyday), app("Notes", "com.apple.Notes", everyday),
             web("Bank", "bank", onTheWeb), web("Doctor", "doctor", onTheWeb),
             settings(.wifi, settingsSection), settings(.printersAndScanners, settingsSection),
+            web(remoteDesktop, "remote"),
         ])
+
+    /// Made-up long names: a little too long for one line under an icon in the panel, too long
+    /// for one line there and in Settings, and far too long for two lines, which is cut in the
+    /// middle of the second.
+    static let codeStudio = "Example Code Studio", remoteDesktop = "Example Remote Desktop Beta",
+        remoteDesktopConnection = "Example Remote Desktop Connection Beta"
+
+    /// A small menu with two sections and things in none, so "Unfiled" shows last without
+    /// scrolling, with long names beside short ones.
+    static let withUnfiled = AppsMenuContents(
+        layout: .grid, sections: [everyday, onTheWeb],
+        things: [
+            app("Calculator", "com.apple.calculator"), app("Mail", "com.apple.mail", everyday),
+            app("Calendar", "com.apple.iCal", everyday), web(codeStudio, "code", everyday),
+            web("Bank", "bank", onTheWeb), web(remoteDesktop, "remote"),
+        ])
+
+    static var withUnfiledAsList: AppsMenuContents {
+        AppsMenuContents(layout: .list, sections: withUnfiled.sections, things: withUnfiled.things)
+    }
+
+    /// The Settings page with many things: more than the things area holds in the window's
+    /// first size, a section with nothing in it yet, long names, and things in no section.
+    static let pageWithMany = AppsMenuContents(
+        layout: .grid, sections: [everyday, onTheWeb, settingsSection, "Family"],
+        things: [
+            app("Calculator", "com.apple.calculator"), web(remoteDesktop, "remote"),
+            app("Mail", "com.apple.mail", everyday), app("Photos", "com.apple.Photos", everyday),
+            app("Messages", "com.apple.MobileSMS", everyday), app("FaceTime", "com.apple.FaceTime", everyday),
+            app("Calendar", "com.apple.iCal", everyday), app("Notes", "com.apple.Notes", everyday),
+            app("Maps", "com.apple.Maps", everyday), app("Weather", "com.apple.weather", everyday),
+            web("Bank", "bank", onTheWeb), web("Doctor", "doctor", onTheWeb), web(codeStudio, "code", onTheWeb),
+            settings(.wifi, settingsSection), settings(.printersAndScanners, settingsSection),
+            settings(.displays, settingsSection), settings(.sound, settingsSection),
+        ])
+
+    static var pageWithManyAsList: AppsMenuContents {
+        AppsMenuContents(layout: .list, sections: pageWithMany.sections, things: pageWithMany.things)
+    }
 
     static var panelWithSectionsAsList: AppsMenuContents {
         AppsMenuContents(layout: .list, sections: panelWithSections.sections, things: panelWithSections.things)
     }
 
-    /// The Settings page with sections, and one thing in none, which comes first.
+    /// The Settings page with sections, and one thing in none, which comes last, under
+    /// "Unfiled".
     static let pageWithSections = AppsMenuContents(
         layout: .grid, sections: [everyday, onTheWeb, settingsSection],
         things: [
@@ -470,7 +542,8 @@ enum AppsMenuSamples {
         app("Mail", "com.apple.mail"), app("Photos", "com.apple.Photos"), app("Messages", "com.apple.MobileSMS"),
         app("FaceTime", "com.apple.FaceTime"), app("Calendar", "com.apple.iCal"), app("Notes", "com.apple.Notes"),
         web("Bank", "bank"), web("Doctor", "doctor"), app("Weather", "com.apple.weather"), longName,
-        settings(.wifi), settings(.printersAndScanners),
+        settings(.wifi), settings(.printersAndScanners), web(codeStudio, "code"), web(remoteDesktop, "remote"),
+        web(remoteDesktopConnection, "connect"),
     ])
 
     /// A thing with a long name, which must fit under its icon in the grid: Google Chrome with

@@ -17,8 +17,10 @@ public enum DockEdge: String, Sendable, CaseIterable {
 public enum AppsMenuPanelSize {
     public static let gridColumns = 4
     /// Each thing's cell in the grid. Wide enough for a name such as "Google Chrome" (88 points
-    /// at the 12-point label size) on one line, with room between the icons.
-    public static let gridTile = CGSize(width: 112, height: 112)
+    /// at the 12-point label size) on one line, with room between the icons, and tall enough
+    /// for the icon and two lines of name in every cell, so the icons in a row line up whether
+    /// a name takes one line or two. See `AppsMenuGridName`.
+    public static let gridTile = CGSize(width: 112, height: 126)
     /// The icon in the grid.
     public static let gridIcon: CGFloat = 72
     /// The room a name has under its icon: the cell, less its 2-point inset on each side and

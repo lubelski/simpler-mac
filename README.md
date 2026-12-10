@@ -98,13 +98,26 @@ Settings.
   site's picture on a white tile, with a small badge of the browser at the lower right, or the
   name's first letter on a plain tile when the site has no usable picture. A page of System
   Settings is any page the Mac has, with the System Settings icon and a small badge.
-- **Sections.** A thing may sit in one labeled section, or in none. The panel and the Settings
-  page show each section's name as a small grey heading over its things: first the things in
-  no section, under no heading, then each section in the order it was made. A menu with no
-  sections looks as it did before. Headings cannot be clicked, and the arrow keys pass over
-  them. A search shows its matches as one run, without headings. Sections are made, renamed
-  and removed from right-click menus in Settings. A section lasts while a thing is in it, and
-  removing one keeps its things.
+- **Sections.** A thing may sit in one labeled section, or in none. A menu with no sections
+  shows its things as one run, with no headings. Once it has a section, the panel and the
+  Settings page show each section's name as a small grey heading over its things, in the
+  person's order, and the things in no section last, under "Unfiled". "Unfiled" is a fixed
+  label, not a section: it cannot be renamed, removed or moved, shows only while it holds
+  something, and is never taken as a section's name (typed as one, in any letter case, it is
+  refused with a plain line; a section of that name in a file reads as no section). Headings
+  cannot be clicked, and the arrow keys pass over them. A search shows its matches as one run,
+  without headings. **Edit Sections…**, in the page's "…" menu, lists the sections: drag a row
+  or press Option-Command-Up or -Down to put them in order, double-click or press Return to
+  rename, "+" to add, and "−", Delete or the row's right-click to remove. Removing a section
+  moves its things to Unfiled and never removes a thing. A section stays until it is removed,
+  even with nothing in it; the panel leaves an empty section out, and Settings shows it so
+  things can be dragged into it. In Settings, and never in the panel, a thing dragged onto
+  another section's heading or things, or onto Unfiled, moves there; things keep the order
+  they were added in. A thing's right-click keeps "Move to Section", with "New Section…".
+- **Names in the grid** wrap to two lines at the same size, centered, breaking between words.
+  Every cell keeps room for two lines, so icons in a row line up. A name too long for two
+  lines is cut with "…" in the middle of the second line, as the Finder does, so its end
+  stays, and hovering shows it whole.
 - **Adding.** One **Add…** button in Settings opens "Add to the Apps Menu", with three parts.
   **Apps** lists every app in `/Applications`, `/System/Applications` and `~/Applications`,
   and one level of folders in them such as Utilities, found when the sheet opens by reading
@@ -182,18 +195,22 @@ none is, such as while the app waits for access.
   `Sources/apps-menu/main.swift`; the switch's system side and the Settings page are in
   `Sources/simpler-mac/AppsMenu*.swift`.
 - The Apps Menu renders to `build/renders/settings-simplification-apps-menu-*.png` (grid light
-  and dark, `-list`, `-sections`, `-sections-list`, `-empty`, and
-  `settings-window-minimum-apps-menu-*`), `build/renders/apps-menu-panel-*.png` (grid, a
-  highlight, list, filtered, nothing matches, empty, and `sections-*`), and
-  `build/renders/apps-menu-add-*.png` (the Add sheet's three parts, each with ticks in two
-  parts so the button's count shows, and `same-name`, made-up apps that share a name). The
+  and dark, `-list`, `-sections`, `-sections-list`, `-unfiled`, `-unfiled-list`, `-many`
+  (enough things to fill the area, an empty section, long names), `-many-list`, `-empty`,
+  `settings-window-minimum-apps-menu-*` and `settings-window-large-apps-menu-many`),
+  `build/renders/apps-menu-panel-*.png` (grid, a highlight, list, filtered, nothing matches,
+  empty, `sections-*`, and `unfiled-*`), `build/renders/apps-menu-add-*.png` (the Add sheet's
+  three parts, each with ticks in two parts so the button's count shows, and `same-name`,
+  made-up apps that share a name), and `build/renders/apps-menu-edit-sections-*.png`. The
   renders use apps that
   come with macOS, web pages at `example.com`, which have no picture, and Google Chrome, for
   its long name, where it is installed. The Add sheet's renders get their lists from
   `AppsMenuSamples.sources`, never from this Mac.
-- The menu's file (`AppsMenuContents`) keeps `sections`, the names in the order they were made,
-  and each thing's `section`. Change the things only through `AppsMenuContents`' own methods
-  (`add`, `move`, `renameSection` and the rest), which drop a section left empty. A known
+- The menu's file (`AppsMenuContents`) keeps `sections`, the names in the person's order, and
+  each thing's `section`. Change the things only through `AppsMenuContents`' own methods
+  (`add`, `move`, `addSection`, `moveSections`, `drop` and the rest), which keep the list of
+  sections true to the things. A section with nothing in it stays until it is removed; a copy
+  from before this (0.11 and earlier) drops it on reading, which is harmless. A known
   settings page is written by its short name (`"wifi"`), as 0.8.0 wrote it, so that copy still
   reads it; any other by its extension's bundle ID.
 - A System Settings extension's `Info.plist` says whether its page opens from the address
@@ -226,6 +243,20 @@ none is, such as while the app waits for access.
 - The Add sheet's rules are in `SimplerMacCore`, tested in `AppsMenuAddSheetTests.swift`:
   `AppsMenuAddPlan` for what the button adds and says, `AppsMenuAppLocations` for the folder
   shown under rows that share a name, and `SettingsPageIndex.showing` for the pages.
+- Sections and Unfiled are grouped in one place, `AppsMenuSections.groups` (Settings passes
+  `includingEmptySections: true`); the panel's arrow keys, search and size all follow it. What
+  a drag onto a section does is `AppsMenuSectionDrop`, and how a name fits under its icon is
+  `AppsMenuGridName`, which takes a measuring function so its tests need no fonts.
+  `AppsMenuGridNameLabel` (in `AppsMenuKit`) measures with `NSFont` and keeps a point spare.
+  All are tested in `AppsMenuSectionsTests.swift`.
+- In Swift Testing, `#expect(contents.addSection("A") == "A")` does not compile for a mutating
+  method (the macro captures the value as a constant). Call it first, then `#expect` the result.
+- The Settings page's things area takes the window's free height from the page `Form`'s
+  `onScrollGeometryChange`: the gap between the visible height and the content height is added
+  to the area, down to its minimum. It works in the offscreen renders too, so
+  `settings-window-large-apps-menu-many` shows it.
+- Dragging a thing between sections, the Edit Sections list's drag and its inline rename, and
+  scrolling to a new thing after an Add cannot be seen in a render; try them on screen.
 - The app list is read from the folders, not from Spotlight: three folders and their
   subfolders take well under a second, and it works on a Mac where Spotlight is off or still
   indexing. `/Applications/Safari.app` is a link into the system's own volume; the app is listed
@@ -329,11 +360,12 @@ still fits, and it remembers its size. Its sidebar has three headings:
   it waits for access. A simplification's page has its name, sentence and switch at the top,
   then its explanation and picture. The Apps Menu's page has, in place of those, its things:
   whether the panel shows a grid or a list, the things under their sections' headings in an
-  area of fixed height with a "…" menu for the page's own view, and one **Add…** button. A
-  right-click on a thing opens it, changes it, moves it to a section ("Move to Section", with
-  "New Section…"), or removes it, and the Delete key removes the selected one. A right-click
-  on a heading renames or removes the section. Things stay in the order they were added, and
-  sections in the order they were made.
+  area that takes the window's free height and scrolls when full, a "…" menu for the page's
+  own view and **Edit Sections…**, and one **Add…** button. After an Add, the area scrolls to
+  the first new thing. A right-click on a thing opens it, changes it, moves it to a section
+  ("Move to Section", with "New Section…"), or removes it, and the Delete key removes the
+  selected one. A thing can be dragged onto another section. Things stay in the order they
+  were added, and sections in the person's order, with Unfiled last.
 - **Other**: Debugging, which is always last.
 
 The headings depart from the other Mac apps in this family, whose Settings sidebar is one
