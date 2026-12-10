@@ -27,6 +27,17 @@ Read `README.md` first for what the app is and how to build it.
   reordered. The owner's words: "they are _not_ editable from the menu itself. it has no
   drag mechanics" (2026-12-09). Its search field filters the menu's own things and shows
   nothing else from the Mac.
+- Things are added to the Apps Menu from lists the app reads off the Mac, not typed in:
+  every app in the Applications folders and every page of System Settings. The owner's
+  words: "we can just auto-index all of applications and all of user applications and all
+  of settings (web is different)", with a file picker kept as "an escape hatch"
+  (2026-12-09). A web page is typed in. A list offers only what works on this Mac, under
+  the name this Mac uses, which is the session's rule from a trial where "CDs & DVDs" was
+  offered on a Mac with no such page.
+- Sections in the Apps Menu are optional labels over groups of things: "optional labeled
+  sections" in the owner's words (2026-12-09). A menu with no sections is a complete menu,
+  and things outside any section come first with no heading. Sections are made and changed
+  only in Settings, like everything else in the menu.
 - The Dock is written and restarted only when the person flips the Apps Menu's switch,
   never at launch or on a timer. That is the session's rule, from a restart making the Dock
   vanish for a moment.
