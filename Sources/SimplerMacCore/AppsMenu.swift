@@ -193,7 +193,9 @@ public enum SystemSettingsPage: String, Codable, Sendable, CaseIterable, Identif
 
     public var id: String { rawValue }
 
-    /// The page's name, as System Settings' sidebar shows it.
+    /// The page's name, as System Settings' sidebar shows it on a Mac that has the hardware.
+    /// The Mac's own name for it comes first where it differs, such as "Energy" for Battery on
+    /// a Mac without a battery (`SettingsPageIndex`).
     public var name: String {
         switch self {
         case .wifi: "Wi-Fi"
@@ -239,7 +241,8 @@ public enum SystemSettingsPage: String, Codable, Sendable, CaseIterable, Identif
         case .keyboard: "keyboard"
         case .mouse: "computermouse.fill"
         case .trackpad: "rectangle.and.hand.point.up.left.fill"
-        case .battery: "battery.75percent"
+        // A bolt, not a battery: on a Mac without a battery this page is "Energy".
+        case .battery: "bolt.fill"
         case .dateAndTime: "clock.fill"
         case .softwareUpdate: "arrow.down.circle.fill"
         }
