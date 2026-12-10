@@ -62,17 +62,20 @@ public struct AppsMenuThing: Identifiable, Equatable, Hashable, Sendable {
     /// The name the panel shows under the icon, and that the search field matches.
     public var name: String
     public var kind: Kind
+    /// The labeled section the thing sits in, or nil for none. See `AppsMenuSections`.
+    public var section: String?
 
-    public init(id: UUID = UUID(), name: String, kind: Kind) {
+    public init(id: UUID = UUID(), name: String, kind: Kind, section: String? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
+        self.section = section
     }
 
     public enum Kind: Equatable, Hashable, Sendable {
         case app(App)
         case webPage(WebPage)
-        case settingsPage(SystemSettingsPage)
+        case settingsPage(SettingsPage)
     }
 
     /// An app, found by where it was when it was added, and by its bundle ID if it moved.
@@ -118,8 +121,55 @@ public struct AppsMenuThing: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
-/// A page of System Settings the Apps Menu can open. A short, fixed list of the pages a person
-/// who is not technical needs now and then.
+/// A page of System Settings, named by the bundle ID of the System Settings extension that draws
+/// it, such as `com.apple.wifi-settings-extension`. Any page the Mac has, found by
+/// `SettingsPageIndex`; the pages in `SystemSettingsPage` are the ones known by name.
+///
+/// In the file it is one string: a known page's short name, as 0.8.0 wrote it ("wifi"), so
+/// that copy still reads it, or the extension's bundle ID for any other page.
+public struct SettingsPage: Hashable, Sendable, Codable {
+    public let extensionID: String
+
+    public init(extensionID: String) {
+        self.extensionID = extensionID
+    }
+
+    public init(_ known: SystemSettingsPage) {
+        extensionID = known.settingsExtension
+    }
+
+    /// The page in the known table, if it is one.
+    public var known: SystemSettingsPage? {
+        SystemSettingsPage.allCases.first { $0.settingsExtension == extensionID }
+    }
+
+    /// The address that opens the page in System Settings.
+    public var address: URL? { URL(string: "x-apple.systempreferences:\(extensionID)") }
+
+    /// The SF Symbol on the small badge over the System Settings icon.
+    public var symbolName: String { known?.symbolName ?? "gearshape.fill" }
+
+    public init(from decoder: Decoder) throws {
+        let stored = try decoder.singleValueContainer().decode(String.self)
+        if let known = SystemSettingsPage(rawValue: stored) {
+            self.init(known)
+        } else if stored.contains("."), !stored.contains(where: \.isWhitespace) {
+            self.init(extensionID: stored)
+        } else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a settings page: \(stored)"))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(known?.rawValue ?? extensionID)
+    }
+}
+
+/// The pages of System Settings known by name: the fifteen the first version offered. A page
+/// found on the Mac uses the system's own name; this table names a page the system does not,
+/// gives each known page its badge symbol, and stays the list when the Mac's pages cannot be
+/// read.
 ///
 /// Each opens through `x-apple.systempreferences:<extension>`, where the extension is the
 /// bundle ID of the System Settings extension that draws the page. The IDs were read from the
@@ -224,37 +274,56 @@ public enum SystemSettingsPage: String, Codable, Sendable, CaseIterable, Identif
 
 /// Everything the Apps Menu keeps: how the panel shows its things, and the things, in the order
 /// they were added. One JSON file, which Settings writes and the panel reads each time it opens.
+///
+/// The things are kept in the order they were added, and the sections in the order they were
+/// made. A section exists while a thing is in it: every change goes through this type, which
+/// drops a section left empty. See `AppsMenuSections` for the changes and the grouping.
 public struct AppsMenuContents: Equatable, Sendable {
     public var layout: AppsMenuLayout
-    public var things: [AppsMenuThing]
+    public private(set) var sections: [String]
+    public private(set) var things: [AppsMenuThing]
 
-    public init(layout: AppsMenuLayout = .grid, things: [AppsMenuThing] = []) {
+    public init(layout: AppsMenuLayout = .grid, sections: [String] = [], things: [AppsMenuThing] = []) {
         self.layout = layout
         self.things = things
+        self.sections = AppsMenuSections.normalized(sections: sections, things: things)
     }
 
     public static let empty = AppsMenuContents()
+
+    /// Changes the things and keeps the sections true to them.
+    mutating func update(_ change: (inout [AppsMenuThing], inout [String]) -> Void) {
+        var things = things
+        var sections = sections
+        change(&things, &sections)
+        self.things = things
+        self.sections = AppsMenuSections.normalized(sections: sections, things: things)
+    }
 }
 
 extension AppsMenuContents: Codable {
-    private enum CodingKeys: String, CodingKey { case version, layout, things }
+    private enum CodingKeys: String, CodingKey { case version, layout, sections, things }
 
-    /// The file's format. Raise it only for a change an older copy would misread.
+    /// The file's format. Raise it only for a change an older copy would misread. Sections were
+    /// added without raising it: 0.8.0 reads a file with them and ignores them.
     public static let formatVersion = 1
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        layout = (try? container.decode(AppsMenuLayout.self, forKey: .layout)) ?? .grid
+        let layout = (try? container.decode(AppsMenuLayout.self, forKey: .layout)) ?? .grid
         // One thing this copy cannot read, such as a kind added in a later version, is left out
-        // rather than losing the whole list.
+        // rather than losing the whole list. A list of sections that cannot be read is rebuilt
+        // from the things.
         let entries = (try? container.decode([Lossy].self, forKey: .things)) ?? []
-        things = entries.compactMap(\.thing)
+        let sections = (try? container.decode([String].self, forKey: .sections)) ?? []
+        self.init(layout: layout, sections: sections, things: entries.compactMap(\.thing))
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(Self.formatVersion, forKey: .version)
         try container.encode(layout, forKey: .layout)
+        try container.encode(sections, forKey: .sections)
         try container.encode(things, forKey: .things)
     }
 
@@ -283,17 +352,19 @@ extension AppsMenuContents: Codable {
 }
 
 extension AppsMenuThing: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, kind, app, webPage, settingsPage }
+    private enum CodingKeys: String, CodingKey { case id, name, kind, section, app, webPage, settingsPage }
     private enum KindKey: String, Codable { case app, webPage, settingsPage }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
+        // A section that is not a string reads as none, rather than losing the thing.
+        section = AppsMenuSections.cleaned((try? container.decodeIfPresent(String.self, forKey: .section)) ?? nil)
         switch try container.decode(KindKey.self, forKey: .kind) {
         case .app: kind = .app(try container.decode(App.self, forKey: .app))
         case .webPage: kind = .webPage(try container.decode(WebPage.self, forKey: .webPage))
-        case .settingsPage: kind = .settingsPage(try container.decode(SystemSettingsPage.self, forKey: .settingsPage))
+        case .settingsPage: kind = .settingsPage(try container.decode(SettingsPage.self, forKey: .settingsPage))
         }
     }
 
@@ -301,6 +372,7 @@ extension AppsMenuThing: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(section, forKey: .section)
         switch kind {
         case .app(let app):
             try container.encode(KindKey.app, forKey: .kind)

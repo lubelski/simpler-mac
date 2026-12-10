@@ -23,21 +23,36 @@ public enum AppsMenuArrow: Equatable, Sendable, CaseIterable {
 /// - Typing a search highlights the first match, and clearing the search clears the
 ///   highlight. The arrows then move on from there among the matches.
 /// - Left and right move one thing back or forward in the menu's order, so in the grid they
-///   run on from the end of one row to the start of the next. Up and down move a row in the
-///   grid; down from a row above a shorter last row goes to the last thing. In the list, up
-///   and down move one thing, and left and right do nothing.
+///   run on from the end of one row to the start of the next, and from one section into the
+///   next. In the list, up and down move one thing, and left and right do nothing.
+/// - Up and down in the grid move to the row above or below, across a section's heading as if
+///   it were not there, and keep the column. When that row is shorter and has no thing in the
+///   column, they go to its last thing. Each section starts a new row, so rows can differ in
+///   length in the middle of the menu, not only at its end.
+/// - Section headings are never highlighted.
 /// - While text is typed in the search field, left and right belong to the text, and up and
 ///   down step back and forward through the matches in order, in the grid as in the list, so
 ///   every match can be reached without leaving the field.
 /// - At the first and last things the highlight stops. It does not wrap around.
 /// - Moving the pointer over a thing highlights it too, so there is only ever one.
 public enum AppsMenuHighlight {
-    /// The index highlighted after an arrow press, among `count` things shown, or nil when
-    /// nothing is shown.
+    /// The index highlighted after an arrow press, among `count` things shown as one run, or nil
+    /// when nothing is shown.
     public static func moved(
         from current: Int?, arrow: AppsMenuArrow, count: Int, layout: AppsMenuLayout,
         columns: Int = AppsMenuPanelSize.gridColumns
     ) -> Int? {
+        moved(from: current, arrow: arrow, groupSizes: [count], layout: layout, columns: columns)
+    }
+
+    /// The index highlighted after an arrow press, among things shown in groups of
+    /// `groupSizes` (the sections, in order, each starting a new row in the grid), counting
+    /// across the groups as one run. Nil when nothing is shown.
+    public static func moved(
+        from current: Int?, arrow: AppsMenuArrow, groupSizes: [Int], layout: AppsMenuLayout,
+        columns: Int = AppsMenuPanelSize.gridColumns
+    ) -> Int? {
+        let count = groupSizes.reduce(0, +)
         guard count > 0 else { return nil }
         guard let current, (0..<count).contains(current) else { return 0 }
         let last = count - 1
@@ -47,12 +62,31 @@ public enum AppsMenuHighlight {
         case (.list, .left), (.list, .right): return current
         case (.grid, .left): return max(current - 1, 0)
         case (.grid, .right): return min(current + 1, last)
-        case (.grid, .up): return current - columns >= 0 ? current - columns : current
-        case (.grid, .down):
-            if current + columns <= last { return current + columns }
-            // No thing straight below: the last thing, if it is on a lower row.
-            return current / columns < last / columns ? last : current
+        case (.grid, .up), (.grid, .down):
+            let rows = gridRows(groupSizes: groupSizes, columns: columns)
+            guard let row = rows.firstIndex(where: { $0.contains(current) }) else { return current }
+            let column = current - rows[row].lowerBound
+            let target = arrow == .up ? row - 1 : row + 1
+            guard rows.indices.contains(target) else { return current }
+            return rows[target].lowerBound + min(column, rows[target].count - 1)
         }
+    }
+
+    /// The grid's rows, as ranges of indices into the one run: each group fills rows of
+    /// `columns`, and the next group starts a new row.
+    public static func gridRows(groupSizes: [Int], columns: Int = AppsMenuPanelSize.gridColumns) -> [Range<Int>] {
+        var rows: [Range<Int>] = []
+        var start = 0
+        for size in groupSizes where size > 0 {
+            var offset = 0
+            while offset < size {
+                let length = min(columns, size - offset)
+                rows.append((start + offset)..<(start + offset + length))
+                offset += length
+            }
+            start += size
+        }
+        return rows
     }
 
     /// How the arrows move: as the panel is laid out, or one thing at a time in order, as in

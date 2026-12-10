@@ -36,16 +36,20 @@ public final class AppsMenuPanelModel {
         self.query = query
         openThing = open
         closePanel = close
-        let shown = AppsMenuFilter.matches(contents.things, query: query)
+        let shown = AppsMenuSections.shown(contents, query: query).flatMap(\.things)
         let index = highlighted ?? AppsMenuHighlight.afterSearch(query: query, matchCount: shown.count)
         highlightedID = index.flatMap { shown.indices.contains($0) ? shown[$0].id : nil }
     }
 
-    /// The things the search lets through, in the menu's order.
-    public var shown: [AppsMenuThing] { AppsMenuFilter.matches(contents.things, query: query) }
+    /// What the panel shows: the sections with their headings, or a search's matches as one
+    /// run. See `AppsMenuSections.shown`.
+    public var shownGroups: [AppsMenuSections.Group] { AppsMenuSections.shown(contents, query: query) }
+
+    /// The things shown, in order, across the groups.
+    public var shown: [AppsMenuThing] { shownGroups.flatMap(\.things) }
 
     /// The panel's size, the same for every search. See `AppsMenuPanelSize`.
-    public var size: CGSize { AppsMenuPanelSize.size(count: contents.things.count, layout: contents.layout) }
+    public var size: CGSize { AppsMenuPanelSize.size(for: contents) }
 
     private var highlightedIndex: Int? {
         guard let highlightedID else { return nil }
@@ -85,9 +89,11 @@ public final class AppsMenuPanelModel {
             openHighlighted()
             return true
         case .move(let arrow):
-            let shown = shown
+            let groups = shownGroups
+            let shown = groups.flatMap(\.things)
             let layout = AppsMenuHighlight.arrowLayout(panel: contents.layout, typingInSearch: focused && !textIsEmpty)
-            if let index = AppsMenuHighlight.moved(from: highlightedIndex, arrow: arrow, count: shown.count, layout: layout) {
+            if let index = AppsMenuHighlight.moved(
+                from: highlightedIndex, arrow: arrow, groupSizes: groups.map(\.things.count), layout: layout) {
                 highlightedID = shown[index].id
             }
             return true
@@ -119,7 +125,7 @@ public struct AppsMenuPanelView: View {
     }
 
     public var body: some View {
-        let shown = model.shown
+        let groups = model.shownGroups
         VStack(spacing: 0) {
             if model.contents.things.isEmpty {
                 Text(AppsMenuWords.panelEmpty)
@@ -136,7 +142,7 @@ public struct AppsMenuPanelView: View {
                     .padding(.horizontal, AppsMenuPanelSize.padding)
                     .padding(.top, AppsMenuPanelSize.padding)
                     .padding(.bottom, AppsMenuPanelSize.searchBand - 28)
-                if shown.isEmpty {
+                if groups.isEmpty {
                     Text(AppsMenuWords.nothingMatches(model.query))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -145,7 +151,7 @@ public struct AppsMenuPanelView: View {
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            things(shown)
+                            things(groups)
                         }
                         .scrollIndicators(.automatic)
                         .onChange(of: model.highlightedID) { _, id in
@@ -167,29 +173,64 @@ public struct AppsMenuPanelView: View {
         }
     }
 
-    @ViewBuilder private func things(_ shown: [AppsMenuThing]) -> some View {
+    /// The things, under their sections' headings. Headings are words only: they cannot be
+    /// clicked, and the arrow keys pass over them.
+    @ViewBuilder private func things(_ groups: [AppsMenuSections.Group]) -> some View {
         switch model.contents.layout {
         case .grid:
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.fixed(AppsMenuPanelSize.gridTile.width), spacing: 0),
-                               count: AppsMenuPanelSize.gridColumns),
-                alignment: .leading, spacing: 0
-            ) {
-                ForEach(shown) { thing in tile(thing, .grid).id(thing.id) }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(groups) { group in
+                    if let title = group.title { heading(title).padding(.leading, 8) }
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.fixed(AppsMenuPanelSize.gridTile.width), spacing: 0),
+                                       count: AppsMenuPanelSize.gridColumns),
+                        alignment: .leading, spacing: 0
+                    ) {
+                        ForEach(group.things) { thing in tile(thing, .grid).id(thing.id) }
+                    }
+                }
             }
             .padding(.horizontal, AppsMenuPanelSize.padding)
         case .list:
-            VStack(spacing: 0) {
-                ForEach(shown) { thing in tile(thing, .list).id(thing.id) }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(groups) { group in
+                    if let title = group.title { heading(title).padding(.leading, 8) }
+                    ForEach(group.things) { thing in tile(thing, .list).id(thing.id) }
+                }
             }
             .padding(.horizontal, AppsMenuPanelSize.padding - 6)
         }
+    }
+
+    private func heading(_ title: String) -> some View {
+        AppsMenuSectionHeading(title: title)
+            .frame(height: AppsMenuPanelSize.headingHeight, alignment: .bottomLeading)
     }
 
     private func tile(_ thing: AppsMenuThing, _ layout: AppsMenuLayout) -> some View {
         AppsMenuPanelTile(
             thing: thing, storage: storage, layout: layout, isHighlighted: model.highlightedID == thing.id,
             hover: { model.highlight(thing) }, action: { model.open(thing) })
+    }
+}
+
+/// A section's name over its things: small, grey, and not a control. The panel and the
+/// Settings page draw it the same way.
+public struct AppsMenuSectionHeading: View {
+    let title: String
+
+    public init(title: String) {
+        self.title = title
+    }
+
+    public var body: some View {
+        Text(title)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

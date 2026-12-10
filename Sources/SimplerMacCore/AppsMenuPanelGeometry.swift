@@ -36,20 +36,38 @@ public enum AppsMenuPanelSize {
     /// The panel with nothing in the menu: one line of words, no search field.
     public static let empty = CGSize(width: 320, height: 76)
 
-    /// The panel's size for `count` things shown in `layout`.
+    /// A section's heading, small and grey, above its things.
+    public static let headingHeight: CGFloat = 26
+
+    /// The panel's size for `count` things shown in `layout`, with no sections.
     public static func size(count: Int, layout: AppsMenuLayout) -> CGSize {
-        guard count > 0 else { return empty }
+        size(groupSizes: count > 0 ? [count] : [], headings: 0, layout: layout)
+    }
+
+    /// The panel's size for the menu as it is, sections and all.
+    public static func size(for contents: AppsMenuContents) -> CGSize {
+        let groups = AppsMenuSections.groups(contents)
+        return size(
+            groupSizes: groups.map(\.things.count), headings: groups.filter { $0.title != nil }.count,
+            layout: contents.layout)
+    }
+
+    /// The panel's size for groups of things, `headings` of them under a heading. The content
+    /// grows to a few rows' worth, then scrolls.
+    public static func size(groupSizes: [Int], headings: Int, layout: AppsMenuLayout) -> CGSize {
+        guard groupSizes.reduce(0, +) > 0 else { return empty }
+        let headingsHeight = headingHeight * CGFloat(headings)
         switch layout {
         case .grid:
-            let rows = min((count + gridColumns - 1) / gridColumns, gridMaxRows)
+            let rows = AppsMenuHighlight.gridRows(groupSizes: groupSizes).count
+            let content = min(gridTile.height * CGFloat(rows) + headingsHeight, gridTile.height * CGFloat(gridMaxRows))
             return CGSize(
                 width: gridTile.width * CGFloat(gridColumns) + padding * 2,
-                height: padding + searchBand + gridTile.height * CGFloat(rows) + padding)
+                height: padding + searchBand + content + padding)
         case .list:
-            let rows = min(count, listMaxRows)
-            return CGSize(
-                width: listWidth,
-                height: padding + searchBand + listRowHeight * CGFloat(rows) + padding)
+            let rows = groupSizes.reduce(0, +)
+            let content = min(listRowHeight * CGFloat(rows) + headingsHeight, listRowHeight * CGFloat(listMaxRows))
+            return CGSize(width: listWidth, height: padding + searchBand + content + padding)
         }
     }
 }

@@ -10,7 +10,7 @@ private let bank = AppsMenuThing(
     id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!, name: "Bank",
     kind: .webPage(.init(address: "https://example.com/bank", browserBundleIdentifier: "com.apple.Safari", browserName: "Safari")))
 private let wifi = AppsMenuThing(
-    id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, name: "Wi-Fi", kind: .settingsPage(.wifi))
+    id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!, name: "Wi-Fi", kind: .settingsPage(SettingsPage(.wifi)))
 private let doctor = AppsMenuThing(
     id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!, name: "Doctor",
     kind: .webPage(.init(address: "https://example.com/doctor", browserBundleIdentifier: "com.google.Chrome", browserName: "Chrome")))
