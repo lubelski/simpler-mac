@@ -263,8 +263,42 @@ import Testing
         #expect(page(gameControllers, conditions([:], preferences: ["com.apple.GameController showGCPrefsPane": false])) == nil)
     }
 
+    /// TrackpadExtension.appex.
+    private var trackpad: [String: Any] {
+        info("com.apple.Trackpad-Settings.extension", ["providesAvailabilityCheck": true, "representations": [
+            ["predicate": "device.trackpad == YES"], ["predicate": "device.trackpad != YES", "hidden": true],
+        ]], display: "Trackpad")
+    }
+
+    @Test func trackpadIsLeftOutWithoutATrackpad() {
+        let fact = SettingsPageConditions.Fact.trackpad
+        #expect(page(trackpad, conditions([fact: false])) == nil)
+        #expect(page(trackpad, conditions([fact: true]))?.name == "Trackpad")
+    }
+
+    /// A Mac mini with a mouse: no battery, no device marked as a trackpad, a mouse's usages.
+    @Test func whetherTheMacHasATrackpad() {
+        let mouse: [(page: Int, usage: Int)] = [(1, 2), (1, 1), (1, 6), (12, 1)]
+        #expect(!SettingsPageConditions.hasTrackpad(hasBattery: false, devicesMarkedTrackpad: 0, hidUsagePairs: mouse))
+        #expect(!SettingsPageConditions.hasTrackpad(hasBattery: false, devicesMarkedTrackpad: 0, hidUsagePairs: []))
+        // Every Mac laptop has a trackpad.
+        #expect(SettingsPageConditions.hasTrackpad(hasBattery: true, devicesMarkedTrackpad: 0, hidUsagePairs: []))
+        // A Magic Trackpad, marked by its driver.
+        #expect(SettingsPageConditions.hasTrackpad(hasBattery: false, devicesMarkedTrackpad: 1, hidUsagePairs: mouse))
+        // A touch pad that says so in its usages (Digitizer, Touch Pad), but not a touch screen.
+        #expect(SettingsPageConditions.hasTrackpad(hasBattery: false, devicesMarkedTrackpad: 0, hidUsagePairs: mouse + [(0x0D, 0x05)]))
+        #expect(!SettingsPageConditions.hasTrackpad(hasBattery: false, devicesMarkedTrackpad: 0, hidUsagePairs: [(0x0D, 0x04)]))
+    }
+
+    /// HeadphoneSettingsExtension.appex has no forms: it shows a page for each pair of Apple
+    /// headphones connected, which cannot be read without the Bluetooth permission, so it stays.
+    @Test func headphonesStaysInTheList() {
+        let headphones = info("com.apple.HeadphoneSettings", ["hasPersonalities": true], display: "HeadphoneSettingsExtension")
+        #expect(page(headphones, conditions([SettingsPageConditions.Fact.trackpad: false]))?.name == "Headphones")
+    }
+
     @Test func aFactThatIsNotKnownKeepsThePageUnderItsUsualName() {
-        // As for the Mouse and Trackpad pages, whose facts are not checked.
+        // As for the Mouse page, whose fact is not checked.
         #expect(page(discs, .unknown)?.extensionID == "com.apple.CD-DVD-Settings.extension")
         #expect(page(power, .unknown)?.name == "Battery")
         let mouse = info("com.apple.Mouse-Settings.extension", ["representations": [

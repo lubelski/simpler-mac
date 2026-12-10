@@ -160,8 +160,27 @@ public struct SettingsPageConditions: Sendable {
         public static let guest = "user.isguest"
         /// A mouse is connected: "Mouse" shows only then. Not checked; see the README.
         public static let mouse = "device.mouse"
-        /// A trackpad is connected: "Trackpad" shows only then. Not checked; see the README.
+        /// A trackpad is built in or connected: "Trackpad" shows only then. Read from the I/O
+        /// Registry (`SettingsPageConditions.hasTrackpad`).
         public static let trackpad = "device.trackpad"
+    }
+
+    /// The HID usage of a touch pad: the Digitizer page (0x0D), usage Touch Pad (0x05).
+    public static let touchPadUsage = (page: 0x0D, usage: 0x05)
+
+    /// Whether the Mac has a trackpad, built in or connected, from what can be read without
+    /// asking the person anything:
+    ///
+    /// - a Mac with a battery of its own is a laptop, and every Mac laptop has a trackpad;
+    /// - a device the system's drivers mark as a trackpad (`HIDDefaultBehavior` "Trackpad",
+    ///   `Accessory Category` "Trackpad", or `TrackpadEmbedded`), as the Magic Trackpad and
+    ///   built-in trackpad drivers do;
+    /// - a HID device that says it is a touch pad (`DeviceUsagePairs` with `touchPadUsage`).
+    public static func hasTrackpad(
+        hasBattery: Bool, devicesMarkedTrackpad: Int, hidUsagePairs: [(page: Int, usage: Int)]
+    ) -> Bool {
+        hasBattery || devicesMarkedTrackpad > 0
+            || hidUsagePairs.contains { $0.page == touchPadUsage.page && $0.usage == touchPadUsage.usage }
     }
 
     /// The facts known, by name. A fact missing here is not known.

@@ -189,12 +189,18 @@ extension AppsMenuContents {
         update { things, _ in things += new }
     }
 
-    /// Puts a changed thing back in its place. Its section stays as it was.
+    /// Puts a changed thing back in its place. Its section stays as it was, and so does what a
+    /// click on it does while it is still the same app.
     public mutating func replace(_ thing: AppsMenuThing) {
         update { things, _ in
             guard let index = things.firstIndex(where: { $0.id == thing.id }) else { return }
             var changed = thing
             changed.section = things[index].section
+            if case .app(let old) = things[index].kind, case .app(var new) = changed.kind, new.whenClicked == nil,
+               old.path == new.path || (old.bundleIdentifier != nil && old.bundleIdentifier == new.bundleIdentifier) {
+                new.whenClicked = old.whenClicked
+                changed.kind = .app(new)
+            }
             things[index] = changed
         }
     }
@@ -285,6 +291,17 @@ extension AppsMenuContents {
         guard case .move(let section) = AppsMenuSectionDrop.outcome(of: id, onto: target, in: self) else { return false }
         move(id, toSection: section)
         return true
+    }
+
+    /// Sets what a click on an app does. Only a choice the app offers
+    /// (`AppsMenuNewWindowApps`) is kept; any other means open the app.
+    public mutating func setWhenClicked(_ id: UUID, to choice: AppsMenuClickChoice) {
+        update { things, _ in
+            guard let index = things.firstIndex(where: { $0.id == id }), case .app(var app) = things[index].kind else { return }
+            let offered = AppsMenuNewWindowApps.choices(for: app.bundleIdentifier)
+            app.whenClicked = offered.contains(choice) && choice != .openApp ? choice : nil
+            things[index].kind = .app(app)
+        }
     }
 
     /// Whether the app at `path`, or with `bundleIdentifier`, is in the menu.

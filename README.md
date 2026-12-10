@@ -98,6 +98,25 @@ Settings.
   site's picture on a white tile, with a small badge of the browser at the lower right, or the
   name's first letter on a plain tile when the site has no usable picture. A page of System
   Settings is any page the Mac has, with the System Settings icon and a small badge.
+- **A new window or tab each time.** A click on an app brings it forward, or launches it.
+  For an app that can, a right-click on it in Settings has **When Clicked**, with "Open the
+  App" (the default), and the choices that app has, "Open a New Window" and "Open a New Tab";
+  the list view then says "App, new window each time" or "App, new tab each time". Two apps
+  have it, each asked its own way, and neither way makes macOS ask the person for permission,
+  since none is AppleScript or an Apple Event to the other app:
+  - **Google Chrome:** a new tab opens the address `chrome://newtab` with Chrome. A new window
+    launches Chrome again with `--new-window`, which the running Chrome takes over (as
+    `open -na "Google Chrome" --args --new-window` does). With more than one Chrome profile,
+    Chrome would show its "Who's using Chrome?" picker instead, so the profile used last, from
+    Chrome's `Local State` file, is named with `--profile-directory`.
+  - **iTerm2:** its own macOS services, "New iTerm2 Window Here" and "New iTerm2 Tab Here",
+    with the home folder.
+
+  When the app is not running, a click opens it the plain way, and it shows a window by
+  itself. When a request fails, the click opens the app the plain way, so it always opens
+  something. The choice is stored on the app as `whenClicked`, only when it is not the
+  default; 0.11 and earlier ignore it. The table of apps is `AppsMenuNewWindowApps`, so a third
+  app is one more entry.
 - **Sections.** A thing may sit in one labeled section, or in none. A menu with no sections
   shows its things as one run, with no headings. Once it has a section, the panel and the
   Settings page show each section's name as a small grey heading over its things, in the
@@ -128,8 +147,8 @@ Settings.
   chosen apps in the list, ticked. **Settings** lists the pages of System Settings this Mac
   shows, read from the System Settings extensions in `/System/Library/ExtensionKit/Extensions`
   that say they open from an `x-apple.systempreferences:` address, by the names System
-  Settings shows on this Mac: "Energy", not "Battery", on a Mac without a battery, and no "CDs
-  & DVDs" without a disc drive. A few are left out: the ones for schools, for managed Macs, and
+  Settings shows on this Mac: "Energy", not "Battery", on a Mac without a battery, no "CDs
+  & DVDs" without a disc drive, and no "Trackpad" without a trackpad. A few are left out: the ones for schools, for managed Macs, and
   two that are not pages of their own. **Web Page** takes an address, a name and the browser;
   the name fills in from the address, with the page's title when it comes back within a few
   seconds, until a name is typed. Each list has its own search, and things already in the menu
@@ -231,10 +250,18 @@ none is, such as while the app waits for access.
   (`values_from_preferences`), as Game Controllers does with `com.apple.GameController`
   `showGCPrefsPane`. `SettingsPageIndex.showing` takes the first form that holds.
   `SettingsPageConditionsReader` checks the battery (`IOPSCopyPowerSourcesInfo`), a disc drive
-  (`IOCDBlockStorageDevice` and its kin in the I/O Registry), and the guest user. On macOS 27.2
-  the facts named are `powersource.battery`, `device.cddvd`, `device.mouse`, `device.trackpad`,
-  `device.touchID` and `user.isguest`; the mouse, trackpad and Touch ID are not checked, so those
-  pages stay as before. `LAContext.biometryType` says Touch ID on a Mac mini with no Touch ID
+  (`IOCDBlockStorageDevice` and its kin in the I/O Registry), a trackpad, and the guest user. On
+  macOS 27.2 the facts named are `powersource.battery`, `device.cddvd`, `device.mouse`,
+  `device.trackpad`, `device.touchID` and `user.isguest`; the mouse and Touch ID are not
+  checked, so those pages stay as before. A trackpad counts as there when the Mac has a battery
+  (every Mac laptop has a trackpad), when a device in the I/O Registry is marked as one by its
+  driver (`HIDDefaultBehavior` or `Accessory Category` "Trackpad", or `TrackpadEmbedded`; see
+  `AppleBluetoothMultitouch.kext` and `AppleTopCaseDriverV2.kext`), or when a HID device's
+  `DeviceUsagePairs` has the Digitizer Touch Pad usage (0x0D, 0x05). Reading the registry asks
+  for nothing. Headphones (`com.apple.HeadphoneSettings`) has no forms: it has
+  `hasPersonalities`, and System Settings shows an entry for each pair of Apple headphones
+  connected. Which are connected is Bluetooth, which a person would be asked to allow, so the
+  page stays in the list. `LAContext.biometryType` says Touch ID on a Mac mini with no Touch ID
   keyboard, so it does not answer `device.touchID`. Extensions marked
   `providesAvailabilityCheck` (Family, Classroom) also ask their own code, which cannot be read
   from disk. To list every page's attributes:
@@ -257,6 +284,19 @@ none is, such as while the app waits for access.
   `settings-window-large-apps-menu-many` shows it.
 - Dragging a thing between sections, the Edit Sections list's drag and its inline rename, and
   scrolling to a new thing after an Add cannot be seen in a render; try them on screen.
+- What a click on an app does is decided in `SimplerMacCore` (`AppsMenuNewWindow.swift`, tested
+  in `AppsMenuNewWindowTests.swift`): the table `AppsMenuNewWindowApps`, the decision
+  `AppsMenuClickPlan.plan(for:isRunning:chromeLocalState:)`, and `ChromeProfiles` for the
+  arguments. Only `AppsMenuOpener.openApp` in `AppsMenuKit` calls the system. None of those
+  calls can be tried without opening a window in Chrome or iTerm2, so a pull request lists them
+  as left to try on screen. Test Chrome's `Local State` handling with made-up JSON, never the
+  real file. A synthesized `Codable` struct ignores keys it does not name, which is why 0.11
+  reads an app with `whenClicked`; an enum decoded straight from an unknown string would throw
+  and lose the thing, so `whenClicked` is read as a string first.
+- To see what this Mac says about trackpads without running the app, a small program that
+  calls `IOServiceGetMatchingServices` with `IOPropertyMatch` dictionaries (as
+  `SettingsPageConditionsReader` does) can be compiled with `xcrun swiftc`. `ioreg -r -c
+  IOHIDDevice -l` shows each HID device's `DeviceUsagePairs`.
 - The app list is read from the folders, not from Spotlight: three folders and their
   subfolders take well under a second, and it works on a Mac where Spotlight is off or still
   indexing. `/Applications/Safari.app` is a link into the system's own volume; the app is listed
@@ -362,7 +402,8 @@ still fits, and it remembers its size. Its sidebar has three headings:
   whether the panel shows a grid or a list, the things under their sections' headings in an
   area that takes the window's free height and scrolls when full, a "…" menu for the page's
   own view and **Edit Sections…**, and one **Add…** button. After an Add, the area scrolls to
-  the first new thing. A right-click on a thing opens it, changes it, moves it to a section
+  the first new thing. A right-click on a thing opens it, changes it, sets what a click does
+  for an app that can open a new window or tab ("When Clicked"), moves it to a section
   ("Move to Section", with "New Section…"), or removes it, and the Delete key removes the
   selected one. A thing can be dragged onto another section. Things stay in the order they
   were added, and sections in the person's order, with Unfiled last.

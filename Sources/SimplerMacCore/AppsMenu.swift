@@ -79,13 +79,17 @@ public struct AppsMenuThing: Identifiable, Equatable, Hashable, Sendable {
     }
 
     /// An app, found by where it was when it was added, and by its bundle ID if it moved.
-    public struct App: Equatable, Hashable, Codable, Sendable {
+    public struct App: Equatable, Hashable, Sendable {
         public var path: String
         public var bundleIdentifier: String?
+        /// What a click does, for an app that can open a new window or tab
+        /// (`AppsMenuNewWindowApps`). Nil, the same as `.openApp`, opens the app as before.
+        public var whenClicked: AppsMenuClickChoice?
 
-        public init(path: String, bundleIdentifier: String?) {
+        public init(path: String, bundleIdentifier: String?, whenClicked: AppsMenuClickChoice? = nil) {
             self.path = path
             self.bundleIdentifier = bundleIdentifier
+            self.whenClicked = whenClicked == .openApp ? nil : whenClicked
         }
     }
 
@@ -107,7 +111,12 @@ public struct AppsMenuThing: Identifiable, Equatable, Hashable, Sendable {
     /// The words Settings shows at the right of the thing in its list.
     public var kindDescription: String {
         switch kind {
-        case .app: "App"
+        case .app(let app):
+            switch AppsMenuNewWindowApps.choice(for: app) {
+            case .openApp: "App"
+            case .newWindow: "App, new window each time"
+            case .newTab: "App, new tab each time"
+            }
         case .webPage(let page): "Web page, opens in \(page.browserName)"
         case .settingsPage: "Page of System Settings"
         }
@@ -388,6 +397,30 @@ extension AppsMenuThing: Codable {
             try container.encode(KindKey.settingsPage, forKey: .kind)
             try container.encode(page, forKey: .settingsPage)
         }
+    }
+}
+
+extension AppsMenuThing.App: Codable {
+    private enum CodingKeys: String, CodingKey { case path, bundleIdentifier, whenClicked }
+
+    /// `whenClicked` is written only when it is not the default, so a list where no app has a
+    /// choice is written as before. A value this copy does not know, such as one a later
+    /// version adds, reads as the default rather than losing the app. Keys this copy does not
+    /// know are ignored, which is how 0.11 and earlier read an app with `whenClicked`.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        path = try container.decode(String.self, forKey: .path)
+        bundleIdentifier = try container.decodeIfPresent(String.self, forKey: .bundleIdentifier)
+        let stored = (try? container.decodeIfPresent(String.self, forKey: .whenClicked)) ?? nil
+        let choice = stored.flatMap(AppsMenuClickChoice.init(rawValue:))
+        whenClicked = choice == .openApp ? nil : choice
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(path, forKey: .path)
+        try container.encodeIfPresent(bundleIdentifier, forKey: .bundleIdentifier)
+        if let whenClicked, whenClicked != .openApp { try container.encode(whenClicked.rawValue, forKey: .whenClicked) }
     }
 }
 
